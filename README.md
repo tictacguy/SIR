@@ -1,0 +1,398 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/logo.png" alt="SIR Logo" width="200">
+</p>
+
+<h1 align="center">SIR — Single-Input-Reasoning</h1>
+
+<p align="center">
+  <strong>One LLM call. Full action graph. Evolutionary memory.</strong>
+</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/sir-agent/"><img src="https://img.shields.io/pypi/v/sir-agent" alt="PyPI"></a>
+  <a href="https://pypi.org/project/sir-agent/"><img src="https://img.shields.io/pypi/pyversions/sir-agent" alt="Python"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License"></a>
+</p>
+
+<p align="center">
+  <a href="https://tictacguy.github.io/SIR/">Website</a> |
+  <a href="#installation">Installation</a> |
+  <a href="#quick-start">Quick Start</a> |
+  <a href="https://github.com/tictacguy/SIR">GitHub</a>
+</p>
+
+---
+
+SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching, speculative execution, and DAG branching.
+
+## Table of Contents
+
+- [What Makes SIR Different](#what-makes-sir-different)
+- [Installation](#installation)
+- [Quick Start](#quick-start)
+- [How It Works](#how-it-works)
+- [Benchmarks](#benchmarks)
+- [Architecture](#architecture)
+- [Tool Modes](#tool-modes)
+- [Evolutionary Memory](#evolutionary-memory)
+- [Advanced Features](#advanced-features)
+- [Providers](#providers)
+- [Configuration](#configuration)
+- [CLI](#cli)
+- [DAG Visualization](#dag-visualization)
+- [License](#license)
+
+## What Makes SIR Different
+
+<table width="100%">
+<thead>
+<tr>
+<th align="left" width="25%">Feature</th>
+<th align="center" width="15%">ReAct</th>
+<th align="center" width="15%">Plan & Execute</th>
+<th align="center" width="15%">Chain-of-Tools</th>
+<th align="center" width="15%"><strong>SIR</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr><td>LLM calls per task</td><td align="center">N (one per step)</td><td align="center">1 + N</td><td align="center">1</td><td align="center"><strong>1</strong></td></tr>
+<tr><td>Parallel execution</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Full DAG</strong></td></tr>
+<tr><td>Adaptive tool selection</td><td align="center">Yes (slow)</td><td align="center">Yes (slow)</td><td align="center">No, hardcoded</td><td align="center"><strong>Yes (1 call)</strong></td></tr>
+<tr><td>Conditional branching</td><td align="center">Via LLM re-call</td><td align="center">Via LLM re-call</td><td align="center">No</td><td align="center"><strong>Local eval</strong></td></tr>
+<tr><td>Fan-out (map-reduce)</td><td align="center">Manual</td><td align="center">Manual</td><td align="center">No</td><td align="center"><strong>Built-in</strong></td></tr>
+<tr><td>Speculative execution</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
+<tr><td>DAG branching (multi-path)</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
+<tr><td>Post-LLM graph optimization</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
+<tr><td>Evolutionary memory</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>dags.bin</strong></td></tr>
+<tr><td>Token efficiency</td><td align="center">Low</td><td align="center">Low</td><td align="center">Medium</td><td align="center"><strong>Compressed</strong></td></tr>
+<tr><td>Cost</td><td align="center">High (N calls)</td><td align="center">High (1+N)</td><td align="center">Medium (1)</td><td align="center"><strong>Minimal (1)</strong></td></tr>
+</tbody>
+</table>
+
+## Installation
+
+```bash
+pip install sir-agent              # core only
+pip install sir-agent[ollama]      # + Ollama support
+pip install sir-agent[openai]      # + OpenAI support
+pip install sir-agent[claude]      # + Anthropic Claude support
+pip install sir-agent[gemini]      # + Google Gemini support
+pip install sir-agent[bedrock]     # + AWS Bedrock support
+pip install sir-agent[openrouter]  # + OpenRouter support
+pip install sir-agent[perplexity]  # + Perplexity support
+pip install sir-agent[mistral]     # + Mistral support
+pip install sir-agent[all]         # everything
+```
+
+Requires Python 3.10+.
+
+## Quick Start
+
+```python
+from sir import SIR, tool
+
+@tool
+def search_web(query: str) -> str:
+    """Search the web."""
+    return requests.get(f"https://api.search.com?q={query}").text
+
+@tool
+def summarize(text: str) -> str:
+    """Summarize text."""
+    return text[:200] + "..."
+
+@tool
+def translate(text: str, lang: str) -> str:
+    """Translate text."""
+    return translated_text
+
+sir = SIR(model="qwen2.5:14b")
+result = sir.run(
+    "Search latest AI news, summarize, and translate to Italian",
+    tools=[search_web, summarize, translate],
+)
+print(result.final_result)
+```
+
+One LLM call. Full DAG. Parallel execution. Result.
+
+## How It Works
+
+```
+sir.run(prompt, tools)
+        |
+        v
++----------------------------------+
+| 1. Memory Lookup                 |  Semantic vector search in dags.bin
+| 2. Prompt Compilation            |  Compressed tool schemas + memory
+| 3. Single LLM Call               |  One inference -> full action graph
+| 4. Graph Optimization            |  Dead-step elimination, dedup, dep relaxation
+| 5. Parallel Graph Execution      |  Topological sort -> async + speculative
+| 6. Evolutionary Scoring          |  Score steps, deprecate bad ones
+| 7. Memory Persistence            |  Save to dags.bin
++----------------------------------+
+```
+
+## Benchmarks
+
+### Overview
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/plots/benchmark_overview.png" alt="Benchmark Overview" width="100%">
+</p>
+
+### SIR vs Chain-of-Tools
+
+SIR adaptively selects only the tools needed. Chain-of-Tools uses a hardcoded pipeline with unnecessary steps.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/plots/sir_vs_chain.png" alt="SIR vs Chain-of-Tools" width="100%">
+</p>
+
+Benchmarked across 5 complexity levels (L1: 2 tools, L5: 11 parallel steps) using the same LLM:
+
+<table width="100%">
+<thead>
+<tr>
+<th align="left" width="40%">Metric</th>
+<th align="center" width="30%"><strong>SIR</strong></th>
+<th align="center" width="30%">Chain-of-Tools</th>
+</tr>
+</thead>
+<tbody>
+<tr><td>Avg Tool Efficiency</td><td align="center"><strong>100%</strong></td><td align="center">71%</td></tr>
+<tr><td>Avg Step Efficiency</td><td align="center"><strong>94%</strong></td><td align="center">64%</td></tr>
+<tr><td>Total Wasted Tools</td><td align="center"><strong>0</strong></td><td align="center">4</td></tr>
+<tr><td>Total Wasted Steps</td><td align="center"><strong>0</strong></td><td align="center">13</td></tr>
+<tr><td>Total Tokens</td><td align="center"><strong>5,693</strong></td><td align="center">6,769 (-16%)</td></tr>
+<tr><td>Total Wall Time</td><td align="center"><strong>17s</strong></td><td align="center">28s (-40%)</td></tr>
+</tbody>
+</table>
+
+## Architecture
+
+### Graph Optimization (post-LLM)
+
+After the LLM generates the DAG, SIR runs three compiler passes before execution:
+
+- **Dead-step elimination** -- removes steps whose output is never referenced
+- **Duplicate merge** -- merges steps calling the same tool with identical args
+- **Dependency relaxation** -- removes unnecessary dependencies to unlock parallelism
+
+### Speculative Execution
+
+While the current layer executes, SIR speculatively launches steps from the next layer if their dependencies are already available. This reduces total wall time on deep DAGs.
+
+### DAG Branching (Multi-Path)
+
+Steps can define `alternatives` -- multiple tool strategies that race in parallel:
+
+```json
+{
+  "id": "s1",
+  "tool": "search",
+  "args": {"query": "AI news"},
+  "alternatives": [{"tool": "fetch_details", "args": {"entity": "AI"}}],
+  "select": "fastest"
+}
+```
+
+Strategies: `fastest` (first to succeed wins), `shortest`, `longest`.
+
+### Token Compression
+
+SIR uses compressed JSON aliases to minimize token usage:
+
+<table width="100%">
+<thead>
+<tr>
+<th align="left" width="40%">Full key</th>
+<th align="center" width="30%">Alias</th>
+<th align="center" width="30%">Savings</th>
+</tr>
+</thead>
+<tbody>
+<tr><td><code>tool</code></td><td align="center"><code>t</code></td><td align="center">3 tokens</td></tr>
+<tr><td><code>args</code></td><td align="center"><code>a</code></td><td align="center">3 tokens</td></tr>
+<tr><td><code>depends_on</code></td><td align="center"><code>d</code></td><td align="center">9 tokens</td></tr>
+<tr><td><code>condition</code></td><td align="center"><code>c</code></td><td align="center">8 tokens</td></tr>
+<tr><td><code>foreach</code></td><td align="center"><code>f</code></td><td align="center">6 tokens</td></tr>
+<tr><td><code>final_step</code></td><td align="center"><code>fs</code></td><td align="center">9 tokens</td></tr>
+</tbody>
+</table>
+
+The parser auto-expands aliases and is fully backward-compatible with full key names.
+
+## Tool Modes
+
+SIR gives developers control over how much autonomy the LLM has in selecting tools:
+
+<table width="100%">
+<thead>
+<tr>
+<th align="left" width="20%">Mode</th>
+<th align="left" width="45%">Behavior</th>
+<th align="left" width="35%">Use case</th>
+</tr>
+</thead>
+<tbody>
+<tr><td><code>adaptive</code> (default)</td><td>LLM picks the minimum tools needed</td><td>Generic prompts, many tools available</td></tr>
+<tr><td><code>strict</code></td><td>ALL tools passed must be used; LLM decides order and parallelism only</td><td>Predictable pipelines</td></tr>
+<tr><td><code>required</code></td><td>Tools marked <code>required=True</code> are mandatory, others optional</td><td>Mix of fixed and flexible</td></tr>
+</tbody>
+</table>
+
+```python
+# Adaptive -- LLM chooses
+sir = SIR(tool_mode="adaptive")
+
+# Strict -- all tools must be used
+sir = SIR(tool_mode="strict")
+
+# Required -- mark optional tools
+@tool(required=False)
+def cache(key: str, value: str) -> str: ...
+
+sir = SIR(tool_mode="required")
+```
+
+## Evolutionary Memory
+
+SIR persists every executed action graph in a binary file (`dags.bin`) using msgpack with vector embeddings for semantic retrieval.
+
+```
+Run 1: LLM generates plan -> execute -> score -> store in dags.bin
+Run 2: Load prior plan -> LLM sees scores/notes -> improves plan -> update
+Run 3: Step X scored 2.1 -> DEPRECATED -> LLM replaces with better alternative
+Run N: Converges to optimal action graph for this task
+```
+
+Each step stores:
+- **score** (0-10) -- exponential moving average
+- **notes** -- LLM annotations from previous runs
+- **executions** -- how many times it ran
+- **deprecated** -- true if score falls below threshold after 3 or more runs
+
+## Advanced Features
+
+### Conditional Branching
+```json
+{"id":"s3","t":"notify","a":{"msg":"$s2.result"},"d":["s2"],
+ "c":{"ref":"$s2.result","op":"contains","val":"error"}}
+```
+
+### Fan-out (Map-Reduce)
+```json
+{"id":"s2","t":"process","a":{"item":"$item"},"d":["s1"],"f":"$s1.result"}
+```
+
+Supports both `$sN.result` references and inline arrays:
+```json
+{"id":"s1","t":"search","a":{"query":"$item"},"f":["topic A","topic B"]}
+```
+
+### Retry Policy
+```json
+{"id":"s1","t":"unreliable_api","a":{"url":"..."},"r":3}
+```
+
+## Providers
+
+All providers read API keys from environment variables by default. You can also pass them explicitly.
+
+### Ollama (default)
+```python
+from sir.providers import OllamaProvider
+sir = SIR(provider=OllamaProvider(model="qwen2.5:14b"))
+```
+
+### OpenAI
+```python
+from sir.providers import OpenAIProvider
+sir = SIR(provider=OpenAIProvider(model="gpt-4o"))  # reads OPENAI_API_KEY
+```
+
+### Claude (Anthropic)
+```python
+from sir.providers import ClaudeProvider
+sir = SIR(provider=ClaudeProvider(model="claude-sonnet-4-20250514"))  # reads ANTHROPIC_API_KEY
+```
+
+### Gemini (Google)
+```python
+from sir.providers import GeminiProvider
+sir = SIR(provider=GeminiProvider(model="gemini-2.5-flash"))  # reads GEMINI_API_KEY
+```
+
+### AWS Bedrock
+```python
+from sir.providers import BedrockProvider
+sir = SIR(provider=BedrockProvider(model="anthropic.claude-sonnet-4-20250514-v1:0"))  # reads AWS_REGION + AWS_BEARER_TOKEN_BEDROCK
+```
+
+### OpenRouter
+```python
+from sir.providers import OpenRouterProvider
+sir = SIR(provider=OpenRouterProvider(model="openai/gpt-4o"))  # reads OPENROUTER_API_KEY
+```
+
+### Perplexity
+```python
+from sir.providers import PerplexityProvider
+sir = SIR(provider=PerplexityProvider(model="sonar-pro"))  # reads PERPLEXITY_API_KEY
+```
+
+### Mistral
+```python
+from sir.providers import MistralProvider
+sir = SIR(provider=MistralProvider(model="mistral-large-latest"))  # reads MISTRAL_API_KEY
+```
+
+### Custom Provider
+```python
+from sir.providers.llm import LLMProvider
+
+class MyProvider(LLMProvider):
+    async def generate(self, messages, **kwargs) -> str:
+        return await my_custom_llm(messages)
+```
+
+## Configuration
+
+```python
+sir = SIR(
+    provider=OllamaProvider(model="qwen2.5:14b"),
+    memory_path="dags.bin",           # binary memory file
+    enable_memory=True,               # toggle memory system
+    enable_optimizer=True,            # toggle graph compression
+    enable_speculation=True,          # toggle speculative execution
+    tool_mode="adaptive",             # "adaptive" | "strict" | "required"
+    deprecation_threshold=3.0,        # score below this -> deprecated
+    similarity_threshold=0.78,        # semantic memory match threshold
+    max_tokens=4096,                  # LLM output limit
+    llm_retries=2,                    # retry on LLM/parse failure
+)
+```
+
+## CLI
+
+```bash
+sir run "Search AI news and summarize" -t tools.py
+sir run "..." -t tools.py --stream     # live streaming
+sir inspect                             # view evolutionary memory
+sir clear                               # clear memory
+```
+
+## DAG Visualization
+
+The following diagram shows an example of a DAG generated by SIR from a single LLM call. Each node represents a tool invocation, and edges represent data dependencies between steps.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/dag.png" alt="SIR DAG Example" width="100%">
+</p>
+
+For more details on architecture, benchmarks, and interactive examples, visit the [SIR website](https://tictacguy.github.io/SIR/).
+
+## License
+
+AGPL-3.0 -- See [LICENSE](LICENSE) for details.

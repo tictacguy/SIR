@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,300&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,300&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#1a1a1a;
+  --bg-2:#212121;
+  --bg-card:#252525;
+  --bg-hover:#2c2c2c;
+  --text:#ebebeb;
+  --text-muted:#808080;
+  --text-dim:#4a4a4a;
+  --accent:#f0f0f0;
+  --green:#b8f5b0;
+  --green-dim:#3a5c36;
+  --border:#303030;
+  --border-hover:#444;
+  --mono:'DM Mono',monospace;
+  --sans:'DM Sans',sans-serif;
+  --serif:'Instrument Serif',serif;
+}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+
+/* ── NOISE OVERLAY ── */
+body::before{content:'';position:fixed;inset:0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");opacity:.025;pointer-events:none;z-index:0}
+
+/* ── CONTAINER ── */
+.c{max-width:1040px;margin:0 auto;padding:0 40px}
+.c-sm{max-width:720px;margin:0 auto;padding:0 40px}
+
+/* ── NAV ── */
+nav{position:sticky;top:0;z-index:100;border-bottom:1px solid var(--border);backdrop-filter:blur(20px);background:rgba(26,26,26,.85)}
+.nav-inner{display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 40px}
+.nav-brand{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:500;letter-spacing:.02em;color:var(--accent)}
+.nav-brand-logo{width:100px;height:100px;border-radius:4px}
+.nav-links{display:flex;gap:28px}
+.nav-links a{font-size:13px;color:var(--text-muted);text-decoration:none;letter-spacing:.01em;transition:color .15s}
+.nav-links a:hover{color:var(--text)}
+.nav-actions{display:flex;gap:10px;align-items:center}
+.btn-ghost{font-size:13px;color:var(--text-muted);padding:6px 14px;border:1px solid var(--border);border-radius:6px;text-decoration:none;transition:all .15s;font-family:var(--sans)}
+.btn-ghost:hover{color:var(--text);border-color:var(--border-hover)}
+.btn-solid{font-size:13px;color:#1a1a1a;background:var(--accent);padding:6px 14px;border:none;border-radius:6px;text-decoration:none;font-weight:500;transition:all .15s;font-family:var(--sans);cursor:pointer}
+.btn-solid:hover{background:#d8d8d8}
+
+/* ── HERO ── */
+.hero{padding:120px 40px 100px;max-width:1040px;margin:0 auto;position:relative;z-index:1}
+.hero-eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--green);font-family:var(--mono);margin-bottom:32px;border:1px solid var(--green-dim);padding:5px 12px;border-radius:100px;background:rgba(184,245,176,.04)}
+.hero-eyebrow::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--green);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.hero h1{font-size:clamp(42px,6vw,78px);font-weight:300;letter-spacing:-.03em;line-height:1.05;color:var(--accent);margin-bottom:12px}
+.hero h1 em{font-family:var(--serif);font-style:italic;font-weight:400;color:var(--text-muted)}
+.hero-sub{font-size:17px;color:var(--text-muted);max-width:520px;line-height:1.65;margin-bottom:48px;font-weight:300}
+.hero-actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:80px}
+.btn-hero-primary{display:inline-flex;align-items:center;gap:8px;padding:11px 22px;background:var(--accent);color:#1a1a1a;border-radius:8px;font-size:14px;font-weight:500;text-decoration:none;font-family:var(--mono);transition:all .15s}
+.btn-hero-primary:hover{background:#d8d8d8;transform:translateY(-1px)}
+.btn-hero-primary svg{opacity:.6}
+.btn-hero-secondary{display:inline-flex;align-items:center;gap:8px;padding:11px 22px;border:1px solid var(--border);color:var(--text-muted);border-radius:8px;font-size:14px;text-decoration:none;font-family:var(--sans);transition:all .15s}
+.btn-hero-secondary:hover{border-color:var(--border-hover);color:var(--text)}
+.hero-stats{display:flex;gap:48px;padding-top:48px;border-top:1px solid var(--border)}
+.hero-stat-num{font-size:28px;font-weight:300;color:var(--accent);letter-spacing:-.02em;font-family:var(--serif);font-style:italic}
+.hero-stat-label{font-size:12px;color:var(--text-muted);letter-spacing:.03em;margin-top:2px}
+
+/* ── SECTION HEADER ── */
+.sec-header{margin-bottom:56px}
+.sec-label{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);font-family:var(--mono);margin-bottom:16px}
+.sec-title{font-size:clamp(28px,4vw,40px);font-weight:300;letter-spacing:-.025em;color:var(--accent);line-height:1.1}
+.sec-title em{font-family:var(--serif);font-style:italic;font-weight:400;color:var(--text-muted)}
+.sec-sub{font-size:15px;color:var(--text-muted);margin-top:12px;font-weight:300;max-width:480px}
+
+/* ── DIVIDER ── */
+.divider{border:none;border-top:1px solid var(--border);margin:0}
+
+/* ── BENCHMARK BAR SECTION ── */
+.benchmark-sec{padding:100px 0;border-top:1px solid var(--border)}
+.bench-row{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.bench-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:32px}
+.bench-label{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim);font-family:var(--mono);margin-bottom:20px}
+.bench-metric{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.bench-metric-name{font-size:13px;color:var(--text-muted)}
+.bench-bar-wrap{flex:1;margin:0 16px;height:3px;background:var(--border);border-radius:2px;overflow:hidden}
+.bench-bar-fill{height:100%;border-radius:2px;transition:width 1s cubic-bezier(.16,1,.3,1)}
+.bench-bar-fill.sir{background:var(--green)}
+.bench-bar-fill.chain{background:#555}
+.bench-val{font-size:12px;font-family:var(--mono);min-width:42px;text-align:right}
+.bench-val.good{color:var(--green)}
+.bench-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+.bench-sum-item{background:var(--bg-2);border-radius:8px;padding:16px}
+.bench-sum-num{font-size:24px;font-weight:300;color:var(--green);font-family:var(--serif);font-style:italic}
+.bench-sum-desc{font-size:12px;color:var(--text-muted);margin-top:4px}
+
+/* ── HOW IT WORKS TIMELINE ── */
+.flow-sec{padding:100px 0;border-top:1px solid var(--border)}
+.timeline{position:relative}
+.timeline::before{content:'';position:absolute;left:28px;top:0;bottom:0;width:1px;background:var(--border)}
+.tl-step{display:grid;grid-template-columns:56px 1fr;gap:32px;margin-bottom:8px;opacity:0;transform:translateY(20px);transition:opacity .5s,transform .5s}
+.tl-step.vis{opacity:1;transform:translateY(0)}
+.tl-num{position:relative;z-index:1;width:56px;height:56px;border-radius:50%;background:var(--bg);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;font-family:var(--mono);color:var(--text-muted);flex-shrink:0;align-self:flex-start;margin-top:0;transition:all .3s}
+.tl-step.vis .tl-num{border-color:var(--border-hover);color:var(--accent)}
+.tl-step.tl-highlight .tl-num{background:var(--accent);color:#1a1a1a;border-color:var(--accent)}
+.tl-step.tl-result .tl-num{background:var(--green-dim);color:var(--green);border-color:var(--green-dim)}
+.tl-body{padding:14px 0 48px}
+.tl-body h4{font-size:15px;font-weight:500;color:var(--accent);margin-bottom:8px;letter-spacing:-.01em}
+.tl-body p{font-size:14px;color:var(--text-muted);line-height:1.6;margin-bottom:12px}
+.tl-code{font-family:var(--mono);font-size:13px;background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:14px 16px;white-space:pre;overflow-x:auto;line-height:1.5;color:#c8f7c5}
+.tl-tag{display:inline-block;font-size:11px;font-family:var(--mono);color:var(--text-dim);border:1px solid var(--border);border-radius:4px;padding:3px 8px;margin-top:6px}
+.tl-passes{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.tl-pass{font-size:12px;font-family:var(--mono);background:var(--bg-2);border:1px solid var(--border);border-radius:4px;padding:4px 10px;color:var(--text-muted)}
+.tl-dag{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:12px}
+.tl-dag-row{display:flex;align-items:center;gap:8px}
+.dag-node{font-family:var(--mono);font-size:12px;background:var(--bg-2);border:1px solid var(--border);border-radius:6px;padding:5px 12px;color:var(--text-muted)}
+.dag-node.active{border-color:var(--accent);color:var(--accent)}
+.dag-connector{color:var(--border);font-size:12px;padding-left:16px}
+
+/* ── VALUE CARDS ── */
+.values-sec{padding:100px 0;border-top:1px solid var(--border)}
+.values-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.val-card{background:var(--bg-card);padding:36px;transition:background .2s}
+.val-card:hover{background:var(--bg-hover)}
+.val-icon{width:36px;height:36px;border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:20px;color:var(--text-muted)}
+.val-card h3{font-size:15px;font-weight:500;color:var(--accent);margin-bottom:8px;letter-spacing:-.01em}
+.val-card p{font-size:14px;color:var(--text-muted);line-height:1.6}
+
+/* ── FEATURES ── */
+.features-sec{padding:100px 0;border-top:1px solid var(--border)}
+.features-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:24px}
+.feat{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:28px;transition:border-color .2s}
+.feat:hover{border-color:var(--border-hover)}
+.feat h4{font-size:14px;font-weight:500;color:var(--accent);margin-bottom:8px;letter-spacing:-.01em}
+.feat p{font-size:13px;color:var(--text-muted);margin-bottom:16px;line-height:1.6}
+.feat pre{font-size:11px;font-family:var(--mono);background:var(--bg-2);border:1px solid var(--border);border-radius:6px;padding:12px;overflow-x:auto;color:#9ab89a;line-height:1.5;white-space:pre}
+
+/* ── MODES ── */
+.modes-sec{padding:100px 0;border-top:1px solid var(--border)}
+.modes-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.mode-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:24px;transition:all .2s}
+.mode-card:hover{border-color:var(--border-hover);transform:translateY(-2px)}
+.mode-badge{display:inline-block;font-size:12px;font-family:var(--mono);color:var(--green);background:rgba(184,245,176,.06);border:1px solid var(--green-dim);border-radius:4px;padding:3px 9px;margin-bottom:12px}
+.mode-card p{font-size:13px;color:var(--text-muted);line-height:1.6}
+
+/* ── PROVIDERS ── */
+.providers-sec{padding:100px 0;border-top:1px solid var(--border)}
+.providers-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.prov-card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:20px;transition:all .2s;display:flex;flex-direction:column;gap:14px}
+.prov-card:hover{border-color:var(--border-hover);transform:translateY(-1px)}
+.prov-header{display:flex;align-items:center;gap:10px}
+.prov-icon{width:24px;height:24px;flex-shrink:0;border-radius:4px}
+.prov-card h4{font-size:13px;font-weight:500;color:var(--accent)}
+.prov-snippet{font-size:10.5px;font-family:var(--mono);background:var(--bg-2);border:1px solid var(--border);border-radius:6px;padding:10px 12px;color:#9ab89a;line-height:1.5;overflow-x:auto}
+.prov-card code{font-size:10px;font-family:var(--mono);color:var(--text-dim);word-break:break-all;line-height:1.5}
+
+/* ── QUICKSTART ── */
+.qs-sec{padding:100px 0;border-top:1px solid var(--border)}
+.qs-wrap{display:grid;grid-template-columns:1fr 1.4fr;gap:64px;align-items:start}
+.qs-aside h3{font-size:22px;font-weight:300;color:var(--accent);letter-spacing:-.02em;line-height:1.2;margin-bottom:16px}
+.qs-aside h3 em{font-family:var(--serif);font-style:italic;color:var(--text-muted)}
+.qs-aside p{font-size:14px;color:var(--text-muted);line-height:1.7;margin-bottom:24px}
+.qs-steps{display:flex;flex-direction:column;gap:10px}
+.qs-step{display:flex;align-items:flex-start;gap:12px;font-size:13px;color:var(--text-muted)}
+.qs-step-dot{width:20px;height:20px;border:1px solid var(--border);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-family:var(--mono);color:var(--text-dim);flex-shrink:0;margin-top:1px}
+.code-block{background:var(--bg-2);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.code-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border)}
+.code-file{font-size:12px;font-family:var(--mono);color:var(--text-dim)}
+.code-dots{display:flex;gap:6px}
+.code-dots span{width:10px;height:10px;border-radius:50%;background:var(--border)}
+.code-body{padding:20px;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:#9ab89a;overflow-x:auto;white-space:pre}
+.code-body .kw{color:#8ab6d6}
+.code-body .fn{color:#dcd6a0}
+.code-body .st{color:#c3a08a}
+.code-body .cm{color:#4a4a4a}
+
+/* ── FOOTER ── */
+footer{border-top:1px solid var(--border);padding:40px 0}
+.footer-inner{display:flex;justify-content:space-between;align-items:center}
+.footer-left{font-size:12px;color:var(--text-dim);font-family:var(--mono)}
+.footer-center{font-size:13px;color:var(--text-muted)}
+.footer-author{color:var(--accent);text-decoration:none;transition:color .15s}
+.footer-author:hover{text-decoration:underline}
+.footer-links{display:flex;gap:24px}
+.footer-links a{font-size:13px;color:var(--text-dim);text-decoration:none;transition:color .15s}
+.footer-links a:hover{color:var(--text-muted)}
+
+/* ── BENCHMARK CHARTS ── */
+.bench-charts{margin-top:48px;display:flex;flex-direction:column;gap:40px}
+.bench-chart-block{display:grid;grid-template-columns:1.2fr 1fr;gap:32px;align-items:start;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:28px}
+.bench-chart-img{width:100%;border-radius:8px;border:1px solid var(--border)}
+.bench-chart-text h4{font-size:14px;font-weight:500;color:var(--accent);margin-bottom:10px;letter-spacing:-.01em}
+.bench-chart-text p{font-size:13px;color:var(--text-muted);line-height:1.8}
+.bench-chart-text strong{color:var(--accent);font-weight:500}
+.bench-expand{display:inline-flex;align-items:center;gap:6px;margin-top:14px;font-size:12px;font-family:var(--mono);color:var(--text-dim);border:1px solid var(--border);border-radius:6px;padding:5px 12px;cursor:pointer;background:var(--bg-2);transition:all .15s}
+.bench-expand:hover{color:var(--text-muted);border-color:var(--border-hover)}
+
+/* ── LIGHTBOX ── */
+.lightbox{display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.92);backdrop-filter:blur(8px);align-items:center;justify-content:center;cursor:zoom-out}
+.lightbox.active{display:flex}
+.lightbox img{max-width:92vw;max-height:92vh;border-radius:8px;border:1px solid var(--border)}
+.lightbox-close{position:absolute;top:20px;right:28px;font-size:14px;font-family:var(--mono);color:var(--text-muted);background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:6px 14px;cursor:pointer;transition:all .15s}
+.lightbox-close:hover{color:var(--accent);border-color:var(--border-hover)}
+
+/* ── RESPONSIVE ── */
+@media(max-width:768px){
+  html,body{width:100%;overflow-x:hidden}
+  .nav-links{display:none}
+  .nav-inner{padding:0 16px;width:100%}
+  .nav-actions .btn-ghost{display:none}
+  .hero{padding:60px 16px 48px;max-width:100%;width:100%;box-sizing:border-box}
+  .hero h1{font-size:32px}
+  .hero-sub{font-size:15px;max-width:100%}
+  .hero-actions{flex-direction:column;align-items:stretch;width:100%}
+  .btn-hero-primary,.btn-hero-secondary{justify-content:center;text-align:center;width:100%;box-sizing:border-box}
+  .hero-stats{display:grid;grid-template-columns:1fr 1fr;gap:16px;width:100%}
+  .hero-eyebrow{font-size:10px}
+  .c,.c-sm{padding:0 16px;max-width:100%;width:100%;box-sizing:border-box}
+  .sec-header{margin-bottom:36px}
+  .sec-title{font-size:26px}
+  .bench-row{grid-template-columns:1fr}
+  .qs-wrap{grid-template-columns:1fr;gap:32px}
+  .values-grid{grid-template-columns:1fr}
+  .features-grid{grid-template-columns:1fr}
+  .modes-grid{grid-template-columns:1fr}
+  .bench-chart-block{grid-template-columns:1fr}
+  .bench-summary{grid-template-columns:repeat(2,1fr)}
+  .providers-grid{grid-template-columns:1fr}
+  .values-sec,.benchmark-sec,.flow-sec,.features-sec,.modes-sec,.providers-sec,.qs-sec{padding:60px 0;width:100%}
+  .tl-step{grid-template-columns:40px 1fr;gap:16px}
+  .tl-num{width:40px;height:40px;font-size:11px}
+  .timeline::before{left:20px}
+  .tl-code{font-size:11px;padding:10px 12px;white-space:pre-wrap;word-break:break-all}
+  .tl-body{padding:8px 0 32px}
+  .feat pre{font-size:10px;padding:10px;white-space:pre-wrap;word-break:break-all}
+  .code-block{overflow:hidden;width:100%}
+  .code-body{font-size:11px;padding:14px;white-space:pre-wrap;word-break:break-all}
+  .qs-aside h3{font-size:18px}
+  .val-card{padding:24px}
+  .bench-card{padding:20px}
+  .bench-chart-block{padding:16px}
+  .prov-card{padding:14px 16px}
+  .prov-snippet{font-size:9.5px;word-break:break-all}
+  .footer-inner{flex-direction:column;gap:12px;text-align:center}
+  .footer-center{order:-1}
+  nav{width:100%}
+}
+@media(max-width:480px){
+  .hero{padding:48px 12px 36px}
+  .hero h1{font-size:26px}
+  .c,.c-sm{padding:0 12px}
+  .hero-stats{gap:12px}
+  .hero-stat-num{font-size:22px}
+  .hero-stat-label{font-size:11px}
+  .bench-summary{grid-template-columns:1fr}
+  .modes-grid{gap:12px}
+  .nav-brand-logo{width:60px;height:60px}
+  .sec-title{font-size:22px}
+  .sec-sub{font-size:13px}
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <div class="nav-brand">
+      <img src="static/logo_web.svg" alt="SIR" class="nav-brand-logo">
+    </div>
+    <div class="nav-links">
+      <a href="#how-it-works">How it works</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#features">Features</a>
+      <a href="#providers">Providers</a>
+      <a href="#quickstart">Quick start</a>
+    </div>
+    <div class="nav-actions">
+      <a href="https://github.com/tictacguy/SIR" class="btn-ghost">GitHub ↗</a>
+      <a href="https://pypi.org/project/sir-agent/" class="btn-solid">pip install</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-eyebrow">Single-Input-Reasoning · v0.0.3</div>
+  <h1>One call.<br><em>Full action graph.</em></h1>
+  <p class="hero-sub">SIR compiles your prompt into a parallel DAG in a single LLM inference — no loops, no wasted tokens, no iterative overhead.</p>
+  <div class="hero-actions">
+    <a href="https://pypi.org/project/sir-agent/" class="btn-hero-primary">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+      pip install sir-agent
+    </a>
+    <a href="https://github.com/tictacguy/SIR" class="btn-hero-secondary">View on GitHub →</a>
+  </div>
+  <div class="hero-stats">
+    <div>
+      <div class="hero-stat-num">&lt;1s</div>
+      <div class="hero-stat-label">simple tasks</div>
+    </div>
+    <div>
+      <div class="hero-stat-num">100%</div>
+      <div class="hero-stat-label">tool efficiency</div>
+    </div>
+    <div>
+      <div class="hero-stat-num">0</div>
+      <div class="hero-stat-label">wasted steps</div>
+    </div>
+    <div>
+      <div class="hero-stat-num">8+</div>
+      <div class="hero-stat-label">LLM providers</div>
+    </div>
+  </div>
+</section>
+
+<!-- VALUES -->
+<section class="values-sec">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Core primitives</div>
+      <h2 class="sec-title">Built for <em>real throughput</em></h2>
+    </div>
+    <div class="values-grid">
+      <div class="val-card">
+        <div class="val-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </div>
+        <h3>Single Inference</h3>
+        <p>One LLM call produces the entire execution plan. No iterative loops, no wasted tokens.</p>
+      </div>
+      <div class="val-card">
+        <div class="val-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </div>
+        <h3>Parallel DAG Execution</h3>
+        <p>Steps run concurrently based on dependency topology. Speculative execution reduces wall time further.</p>
+      </div>
+      <div class="val-card">
+        <div class="val-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+        </div>
+        <h3>Evolutionary Memory</h3>
+        <p>Every execution is scored and persisted. Plans converge to optimal over repeated runs.</p>
+      </div>
+      <div class="val-card">
+        <div class="val-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        </div>
+        <h3>Graph Optimization</h3>
+        <p>Dead-step elimination, duplicate merge, and dependency relaxation run automatically before execution.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="flow-sec" id="how-it-works">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Internals</div>
+      <h2 class="sec-title">From prompt to <em>result</em></h2>
+      <p class="sec-sub">Seven stages, one inference call.</p>
+    </div>
+    <div class="timeline" id="timeline">
+      <div class="tl-step" data-delay="0">
+        <div class="tl-num">01</div>
+        <div class="tl-body">
+          <h4>Prompt</h4>
+          <div class="tl-code">"Search AI news, summarize, translate to Italian"</div>
+        </div>
+      </div>
+      <div class="tl-step" data-delay="80">
+        <div class="tl-num">02</div>
+        <div class="tl-body">
+          <h4>Memory lookup</h4>
+          <p>Semantic search in <code style="font-family:var(--mono);font-size:12px;background:var(--bg-2);padding:2px 6px;border-radius:4px">dags.bin</code> for similar prior executions. Relevant plans are injected as context.</p>
+          <div class="tl-tag">Vector similarity · 0.78 threshold</div>
+        </div>
+      </div>
+      <div class="tl-step tl-highlight" data-delay="160">
+        <div class="tl-num">03</div>
+        <div class="tl-body">
+          <h4>Single LLM call</h4>
+          <p>Compressed tool schemas + memory context sent in one request. The model emits a complete execution graph.</p>
+          <div class="tl-code">{"steps":[
+  {"id":"s1","t":"search_web","a":{"query":"AI news 2025"}},
+  {"id":"s2","t":"summarize","a":{"text":"$s1.result"},"d":["s1"]},
+  {"id":"s3","t":"translate","a":{"text":"$s2.result","lang":"it"},"d":["s2"]}
+],"fs":"s3"}</div>
+        </div>
+      </div>
+      <div class="tl-step" data-delay="240">
+        <div class="tl-num">04</div>
+        <div class="tl-body">
+          <h4>Graph optimization</h4>
+          <div class="tl-passes">
+            <span class="tl-pass">Dead-step elimination</span>
+            <span class="tl-pass">Duplicate merge</span>
+            <span class="tl-pass">Dependency relaxation</span>
+          </div>
+        </div>
+      </div>
+      <div class="tl-step" data-delay="320">
+        <div class="tl-num">05</div>
+        <div class="tl-body">
+          <h4>Parallel execution</h4>
+          <div class="tl-dag">
+            <div class="tl-dag-row"><div class="dag-node active">s1 · search_web</div></div>
+            <div class="dag-connector">↓</div>
+            <div class="tl-dag-row"><div class="dag-node active">s2 · summarize</div></div>
+            <div class="dag-connector">↓</div>
+            <div class="tl-dag-row"><div class="dag-node active">s3 · translate</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="tl-step" data-delay="400">
+        <div class="tl-num">06</div>
+        <div class="tl-body">
+          <h4>Score and persist</h4>
+          <p>Each step scored 0–10. Plans evolve across runs. Low-scoring steps get deprecated automatically.</p>
+          <div class="tl-tag">Stored in dags.bin</div>
+        </div>
+      </div>
+      <div class="tl-step tl-result" data-delay="480">
+        <div class="tl-num">07</div>
+        <div class="tl-body">
+          <h4>Result</h4>
+          <div class="tl-code" style="color:var(--green)">"Ultime notizie sull'IA: progressi nei modelli di ragionamento..."</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<!-- BENCHMARKS -->
+<section class="benchmark-sec" id="benchmarks">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Performance</div>
+      <h2 class="sec-title"><em>Measurably</em> faster</h2>
+      <p class="sec-sub">Measured across 5 complexity levels using the same underlying model.</p>
+    </div>
+    <div class="bench-row">
+      <div class="bench-card">
+        <div class="bench-label">SIR vs Chain-of-Tools</div>
+        <div class="bench-metric">
+          <span class="bench-metric-name">Tool efficiency</span>
+          <div class="bench-bar-wrap"><div class="bench-bar-fill sir" style="width:0%" data-w="100%"></div></div>
+          <span class="bench-val good">100%</span>
+        </div>
+        <div class="bench-metric">
+          <span class="bench-metric-name">CoT efficiency</span>
+          <div class="bench-bar-wrap"><div class="bench-bar-fill chain" style="width:0%" data-w="71%"></div></div>
+          <span class="bench-val">71%</span>
+        </div>
+        <div class="bench-metric" style="margin-top:20px">
+          <span class="bench-metric-name">Step efficiency</span>
+          <div class="bench-bar-wrap"><div class="bench-bar-fill sir" style="width:0%" data-w="94%"></div></div>
+          <span class="bench-val good">94%</span>
+        </div>
+        <div class="bench-metric">
+          <span class="bench-metric-name">CoT step eff.</span>
+          <div class="bench-bar-wrap"><div class="bench-bar-fill chain" style="width:0%" data-w="64%"></div></div>
+          <span class="bench-val">64%</span>
+        </div>
+      </div>
+      <div class="bench-card">
+        <div class="bench-label">Absolute metrics</div>
+        <div class="bench-summary">
+          <div class="bench-sum-item">
+            <div class="bench-sum-num">17s</div>
+            <div class="bench-sum-desc">SIR wall time</div>
+          </div>
+          <div class="bench-sum-item">
+            <div class="bench-sum-num">28s</div>
+            <div class="bench-sum-desc">CoT wall time</div>
+          </div>
+          <div class="bench-sum-item">
+            <div class="bench-sum-num">−39%</div>
+            <div class="bench-sum-desc">time saved</div>
+          </div>
+          <div class="bench-sum-item">
+            <div class="bench-sum-num">5,693</div>
+            <div class="bench-sum-desc">SIR tokens</div>
+          </div>
+          <div class="bench-sum-item">
+            <div class="bench-sum-num">6,769</div>
+            <div class="bench-sum-desc">CoT tokens</div>
+          </div>
+          <div class="bench-sum-item">
+            <div class="bench-sum-num">0</div>
+            <div class="bench-sum-desc">wasted steps</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Benchmark charts with methodology -->
+    <div class="bench-charts">
+      <div class="bench-chart-block">
+        <img src="static/plots/benchmark_overview.png" alt="Benchmark Overview" class="bench-chart-img">
+        <div class="bench-chart-text">
+          <h4>Overview: SIR vs ReAct vs Plan&Execute</h4>
+          <p>
+            Tested across <strong>5 complexity levels</strong> (L1: 2 tools through L5: 11 parallel steps) using the <strong>same LLM on AWS Bedrock</strong>.<br><br>
+            <strong>ReAct</strong> issues one LLM call per step in a loop.<br>
+            <strong>Plan&Execute</strong> generates a plan first, then calls the LLM again after each tool execution to summarize.<br>
+            <strong>SIR</strong> produces the full DAG in a single call and executes it locally with parallelism.
+          </p>
+          <button class="bench-expand" onclick="openLightbox('static/plots/benchmark_overview.png')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+            View full size
+          </button>
+        </div>
+      </div>
+      <div class="bench-chart-block">
+        <img src="static/plots/sir_vs_chain.png" alt="SIR vs Chain-of-Tools" class="bench-chart-img">
+        <div class="bench-chart-text">
+          <h4>Effectiveness: SIR vs Chain-of-Tools</h4>
+          <p>
+            This benchmark isolates <strong>tool selection quality</strong>.<br><br>
+            Both approaches receive the <strong>same tools</strong> and the <strong>same task</strong>.<br>
+            <strong>Chain-of-Tools</strong> uses a hardcoded pipeline where the LLM is told which tools to chain, often including unnecessary steps.<br>
+            <strong>SIR</strong> adaptively selects only the tools needed.<br><br>
+            Metrics: <strong>tool efficiency</strong>, <strong>step efficiency</strong>, wasted tools/steps, total tokens, and wall time.
+          </p>
+          <button class="bench-expand" onclick="openLightbox('static/plots/sir_vs_chain.png')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
+            View full size
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURES -->
+<section class="features-sec" id="features">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Capabilities</div>
+      <h2 class="sec-title">Advanced <em>graph primitives</em></h2>
+    </div>
+    <div class="features-grid">
+      <div class="feat">
+        <h4>Conditional branching</h4>
+        <p>Steps execute only when runtime conditions are met. Evaluated locally, no extra LLM calls.</p>
+        <pre>{"id":"s3","t":"notify","a":{"msg":"$s2.result"},
+ "d":["s2"],"c":{"ref":"$s2.result",
+ "op":"contains","val":"error"}}</pre>
+      </div>
+      <div class="feat">
+        <h4>Fan-out (map-reduce)</h4>
+        <p>Iterate over dynamic or static collections in parallel across all available workers.</p>
+        <pre>{"id":"s2","t":"process","a":{"item":"$item"},
+ "d":["s1"],"f":"$s1.result"}</pre>
+      </div>
+      <div class="feat">
+        <h4>DAG branching</h4>
+        <p>Race multiple tool strategies in parallel. Select by fastest, shortest, or longest result.</p>
+        <pre>{"id":"s1","t":"search","a":{"query":"AI news"},
+ "alternatives":[{"tool":"fetch_details",
+ "args":{"entity":"AI"}}],"select":"fastest"}</pre>
+      </div>
+      <div class="feat">
+        <h4>Speculative execution</h4>
+        <p>Next-layer steps launch early when dependencies resolve ahead of schedule — no idle wait.</p>
+      </div>
+      <div class="feat">
+        <h4>Token compression</h4>
+        <p>Compressed JSON aliases (<code style="font-family:var(--mono);font-size:11px;background:var(--bg-2);padding:1px 5px;border-radius:3px">t, a, d, c, f, fs</code>) reduce prompt and output token count. Auto-expanded by the parser.</p>
+      </div>
+      <div class="feat">
+        <h4>Retry policy</h4>
+        <p>Per-step retry with configurable attempts for unreliable or rate-limited tools.</p>
+        <pre>{"id":"s1","t":"unreliable_api",
+ "a":{"url":"..."},"r":3}</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MODES -->
+<section class="modes-sec">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Tool modes</div>
+      <h2 class="sec-title">Control <em>autonomy</em></h2>
+      <p class="sec-sub">How much freedom the model has in selecting tools.</p>
+    </div>
+    <div class="modes-grid">
+      <div class="mode-card">
+        <div class="mode-badge">adaptive</div>
+        <p>LLM picks the minimum tools needed. Default mode — most efficient for general use.</p>
+      </div>
+      <div class="mode-card">
+        <div class="mode-badge">strict</div>
+        <p>All tools passed must be used. The model decides order and parallelism only.</p>
+      </div>
+      <div class="mode-card">
+        <div class="mode-badge">required</div>
+        <p>Tools marked <code style="font-family:var(--mono);font-size:11px;background:var(--bg-2);padding:1px 5px;border-radius:3px">required=True</code> are mandatory, others optional.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PROVIDERS -->
+<section class="providers-sec" id="providers">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Integrations</div>
+      <h2 class="sec-title">Any <em>provider</em></h2>
+      <p class="sec-sub">API keys read from environment variables. Pass explicitly if needed.</p>
+    </div>
+    <div class="providers-grid">
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/ollama.png" alt="" class="prov-icon"><h4>Ollama</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> OllamaProvider<br>sir = SIR(provider=OllamaProvider(model=<span style="color:#c3a08a">"qwen2.5:14b"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/openai.svg" alt="" class="prov-icon"><h4>OpenAI</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> OpenAIProvider<br>sir = SIR(provider=OpenAIProvider(model=<span style="color:#c3a08a">"gpt-4o"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/anthropic.svg" alt="" class="prov-icon"><h4>Claude</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> ClaudeProvider<br>sir = SIR(provider=ClaudeProvider(model=<span style="color:#c3a08a">"claude-sonnet-4-20250514"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/gemini.svg" alt="" class="prov-icon"><h4>Gemini</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> GeminiProvider<br>sir = SIR(provider=GeminiProvider(model=<span style="color:#c3a08a">"gemini-2.5-flash"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/aws.svg" alt="" class="prov-icon"><h4>AWS Bedrock</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> BedrockProvider<br>sir = SIR(provider=BedrockProvider(<br>&nbsp;&nbsp;model=<span style="color:#c3a08a">"anthropic.claude-sonnet-4-20250514-v1:0"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/openrouter.svg" alt="" class="prov-icon"><h4>OpenRouter</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> OpenRouterProvider<br>sir = SIR(provider=OpenRouterProvider(model=<span style="color:#c3a08a">"openai/gpt-4o"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/perplexity.svg" alt="" class="prov-icon"><h4>Perplexity</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> PerplexityProvider<br>sir = SIR(provider=PerplexityProvider(model=<span style="color:#c3a08a">"sonar-pro"</span>))</div>
+      </div>
+      <div class="prov-card">
+        <div class="prov-header"><img src="static/icons/mistral.svg" alt="" class="prov-icon"><h4>Mistral</h4></div>
+        <div class="prov-snippet"><span style="color:#8ab6d6">from</span> sir.providers <span style="color:#8ab6d6">import</span> MistralProvider<br>sir = SIR(provider=MistralProvider(model=<span style="color:#c3a08a">"mistral-large-latest"</span>))</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- QUICK START -->
+<section class="qs-sec" id="quickstart">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Quick start</div>
+      <h2 class="sec-title">Up in <em>minutes</em></h2>
+    </div>
+    <div class="qs-wrap">
+      <div class="qs-aside">
+        <h3>Three steps to<br><em>full graph execution</em></h3>
+        <p>Install the package, decorate your tools, pass a prompt. SIR handles planning, optimization, and parallel execution automatically.</p>
+        <div class="qs-steps">
+          <div class="qs-step"><div class="qs-step-dot">1</div>pip install sir-agent</div>
+          <div class="qs-step"><div class="qs-step-dot">2</div>Decorate your tools with @tool</div>
+          <div class="qs-step"><div class="qs-step-dot">3</div>Call sir.run() with a prompt</div>
+        </div>
+      </div>
+      <div class="code-block">
+        <div class="code-header">
+          <span class="code-file">example.py</span>
+          <div class="code-dots"><span></span><span></span><span></span></div>
+        </div>
+        <div class="code-body"><span class="kw">from</span> sir <span class="kw">import</span> SIR, tool
+<span class="kw">import</span> requests
+
+<span class="cm"># Decorate tools -- no schema needed</span>
+<span class="fn">@tool</span>
+<span class="kw">def</span> <span class="fn">search_web</span>(query: str) -> str:
+    <span class="st">"""Search the web."""</span>
+    <span class="kw">return</span> requests.get(
+        f<span class="st">"https://api.search.com?q={query}"</span>
+    ).text
+
+<span class="fn">@tool</span>
+<span class="kw">def</span> <span class="fn">summarize</span>(text: str) -> str:
+    <span class="st">"""Summarize text."""</span>
+    <span class="kw">return</span> text[:200] + <span class="st">"..."</span>
+
+<span class="fn">@tool</span>
+<span class="kw">def</span> <span class="fn">translate</span>(text: str, lang: str) -> str:
+    <span class="st">"""Translate text to any language."""</span>
+    <span class="kw">return</span> translated_text
+
+<span class="cm"># One call -- full DAG execution</span>
+sir = <span class="fn">SIR</span>(model=<span class="st">"qwen2.5:14b"</span>)
+result = sir.<span class="fn">run</span>(
+    <span class="st">"Search AI news, summarize, translate to Italian"</span>,
+    tools=[search_web, summarize, translate],
+)
+<span class="fn">print</span>(result.final_result)</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="c">
+    <div class="footer-inner">
+      <div class="footer-links">
+        <a href="https://pypi.org/project/sir-agent/">PyPI</a>
+        <a href="https://github.com/tictacguy/SIR">GitHub</a>
+      </div>
+      <div class="footer-center">Built by <a href="https://www.linkedin.com/in/tommaso-bredariol-b26a9b27a/" target="_blank" class="footer-author">Tommaso G. Bredariol</a></div>
+      <div class="footer-left">AGPL-3.0 · <a href="https://github.com/tictacguy/SIR/blob/main/LICENSE" style="color:var(--text-dim);text-decoration:none">License</a></div>
+    </div>
+  </div>
+</footer>
+
+<!-- LIGHTBOX -->
+<div class="lightbox" id="lightbox" onclick="closeLightbox()">
+  <button class="lightbox-close" onclick="closeLightbox()">ESC to close</button>
+  <img id="lightbox-img" src="" alt="">
+</div>
+
+<script>
+function openLightbox(src){
+  var lb=document.getElementById('lightbox');
+  document.getElementById('lightbox-img').src=src;
+  lb.classList.add('active');
+}
+function closeLightbox(){
+  document.getElementById('lightbox').classList.remove('active');
+}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeLightbox();});
+
+// Timeline scroll animation
+const steps = document.querySelectorAll('.tl-step');
+const obs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if(e.isIntersecting){
+      const delay = parseInt(e.target.dataset.delay)||0;
+      setTimeout(()=>e.target.classList.add('vis'), delay);
+    }
+  });
+},{threshold:.15});
+steps.forEach(s=>obs.observe(s));
+
+// Benchmark bars animation
+const bars = document.querySelectorAll('.bench-bar-fill');
+const barObs = new IntersectionObserver(entries=>{
+  entries.forEach(e=>{
+    if(e.isIntersecting){
+      e.target.style.width = e.target.dataset.w;
+      barObs.unobserve(e.target);
+    }
+  });
+},{threshold:.3});
+bars.forEach(b=>barObs.observe(b));
+
+// Smooth nav active states
+const sections = document.querySelectorAll('section[id]');
+const links = document.querySelectorAll('.nav-links a');
+const secObs = new IntersectionObserver(entries=>{
+  entries.forEach(e=>{
+    if(e.isIntersecting){
+      links.forEach(l=>{
+        l.style.color = l.getAttribute('href')==='#'+e.target.id ? 'var(--accent)' : '';
+      });
+    }
+  });
+},{rootMargin:'-40% 0px -50%'});
+sections.forEach(s=>secObs.observe(s));
+</script>
+</body>
+</html>
