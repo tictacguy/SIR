@@ -94,6 +94,29 @@ nav{position:sticky;top:0;z-index:100;border-bottom:1px solid var(--border);back
 .bench-sum-num{font-size:24px;font-weight:300;color:var(--green);font-family:var(--serif);font-style:italic}
 .bench-sum-desc{font-size:12px;color:var(--text-muted);margin-top:4px}
 
+/* ── COMPARISON ── */
+.compare-sec{padding:100px 0;border-top:1px solid var(--border)}
+.compare-grid{display:grid;grid-template-columns:1fr;gap:16px}
+.compare-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.compare-card-sir{border-color:var(--green-dim);background:rgba(184,245,176,.03)}
+.compare-header{display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--border);margin-bottom:4px}
+.compare-badge{font-size:14px;font-family:var(--mono);font-weight:600;padding:0}
+.compare-badge-dim{color:var(--text-muted);background:none;border:none}
+.compare-badge-sir{color:var(--green);background:none;border:none}
+.compare-calls{font-size:11px;font-family:var(--mono);color:var(--text-dim)}
+.compare-flow{display:flex;flex-direction:column;gap:4px;flex:1}
+.compare-step{font-size:12px;font-family:var(--mono);color:var(--text-muted);background:var(--bg-2);border:1px solid var(--border);border-radius:6px;padding:6px 10px}
+.compare-step-sir{color:var(--accent);border-color:var(--green-dim)}
+.compare-arrow{font-size:10px;color:var(--text-dim);padding-left:12px;font-family:var(--mono)}
+.compare-verdict{font-size:12px;color:var(--text-dim);line-height:1.5;padding-top:8px;border-top:1px solid var(--border)}
+.compare-verdict-sir{color:var(--green)}
+.compare-dag{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0}
+.compare-dag-row{display:flex;gap:8px;justify-content:center}
+.compare-dag-node{font-size:11px;font-family:var(--mono);color:var(--green);background:var(--bg-2);border:1px solid var(--green-dim);border-radius:6px;padding:5px 10px}
+.compare-dag-node.compare-dag-cond{font-size:10px;color:var(--accent);border-color:var(--border-hover);border-style:dashed}
+.compare-dag-arrow{font-size:10px;color:var(--text-dim);font-family:var(--mono)}
+.compare-step-bad{border-color:#5c3636;color:#e88;background:rgba(238,136,136,.05)}
+
 /* ── HOW IT WORKS TIMELINE ── */
 .flow-sec{padding:100px 0;border-top:1px solid var(--border)}
 .timeline{position:relative}
@@ -125,6 +148,29 @@ nav{position:sticky;top:0;z-index:100;border-bottom:1px solid var(--border);back
 .val-icon{width:36px;height:36px;border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:20px;color:var(--text-muted)}
 .val-card h3{font-size:15px;font-weight:500;color:var(--accent);margin-bottom:8px;letter-spacing:-.01em}
 .val-card p{font-size:14px;color:var(--text-muted);line-height:1.6}
+
+/* ── UNDER THE HOOD ── */
+.hood-sec{padding:100px 0;border-top:1px solid var(--border)}
+.hood-grid{display:grid;grid-template-columns:1fr;gap:16px}
+.hood-card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:28px;transition:border-color .2s}
+.hood-card:hover{border-color:var(--border-hover)}
+.hood-card-wide{grid-column:1/-1}
+.hood-icon{color:var(--text-muted);margin-bottom:16px}
+.hood-card h4{font-size:15px;font-weight:500;color:var(--accent);margin-bottom:10px;letter-spacing:-.01em}
+.hood-card p{font-size:13px;color:var(--text-muted);line-height:1.7;margin-bottom:16px}
+.hood-card code{font-family:var(--mono);font-size:11px;background:var(--bg-2);padding:1px 5px;border-radius:3px}
+.hood-card strong{color:var(--accent);font-weight:500}
+.hood-passes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.hood-pass{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:16px}
+.hood-pass-name{font-size:12px;font-family:var(--mono);color:var(--accent);margin-bottom:6px;font-weight:500}
+.hood-pass-desc{font-size:12px;color:var(--text-muted);line-height:1.5}
+.hood-timeline{display:flex;flex-direction:column;gap:12px;padding-left:16px;border-left:1px solid var(--border)}
+.hood-tl-item{display:flex;gap:12px;align-items:flex-start;font-size:12px;color:var(--text-muted);line-height:1.6;position:relative}
+.hood-tl-dot{width:8px;height:8px;border-radius:50%;background:var(--border);flex-shrink:0;margin-top:5px;margin-left:-20px}
+.hood-tl-dot-green{background:var(--green)}
+.hood-strategies{display:flex;gap:10px;flex-wrap:wrap}
+.hood-strat{font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.hood-strat code{color:var(--green)}
 
 /* ── FEATURES ── */
 .features-sec{padding:100px 0;border-top:1px solid var(--border)}
@@ -222,6 +268,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
   .qs-wrap{grid-template-columns:1fr;gap:32px}
   .values-grid{grid-template-columns:1fr}
   .features-grid{grid-template-columns:1fr}
+  .hood-passes{grid-template-columns:1fr}
   .modes-grid{grid-template-columns:1fr}
   .bench-chart-block{grid-template-columns:1fr}
   .bench-summary{grid-template-columns:repeat(2,1fr)}
@@ -272,6 +319,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <a href="#how-it-works">How it works</a>
       <a href="#benchmarks">Benchmarks</a>
       <a href="#features">Features</a>
+      <a href="#under-the-hood">Under the hood</a>
       <a href="#providers">Providers</a>
       <a href="#quickstart">Quick start</a>
     </div>
@@ -284,7 +332,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
 
 <!-- HERO -->
 <section class="hero">
-  <div class="hero-eyebrow">Single-Input-Reasoning · v0.0.3</div>
+  <div class="hero-eyebrow">Single-Input-Reasoning · v0.0.1</div>
   <h1>One call.<br><em>Full action graph.</em></h1>
   <p class="hero-sub">SIR compiles your prompt into a parallel DAG in a single LLM inference — no loops, no wasted tokens, no iterative overhead.</p>
   <div class="hero-actions">
@@ -314,42 +362,100 @@ footer{border-top:1px solid var(--border);padding:40px 0}
   </div>
 </section>
 
-<!-- VALUES -->
-<section class="values-sec">
+<!-- COMPARISON -->
+<section class="compare-sec">
   <div class="c">
     <div class="sec-header">
-      <div class="sec-label">Core primitives</div>
-      <h2 class="sec-title">Built for <em>real throughput</em></h2>
+      <div class="sec-label">Why it matters</div>
+      <h2 class="sec-title">Same task, <em>different approaches</em></h2>
+      <p class="sec-sub">"Check the weather and my calendar. If it rains, grab an umbrella -- otherwise sunglasses. Meanwhile, make lunch."</p>
     </div>
-    <div class="values-grid">
-      <div class="val-card">
-        <div class="val-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <div class="compare-grid">
+
+      <div class="compare-card">
+        <div class="compare-header">
+          <div class="compare-badge compare-badge-dim">ReAct</div>
+          <span class="compare-calls">8 LLM calls</span>
         </div>
-        <h3>Single Inference</h3>
-        <p>One LLM call produces the entire execution plan. No iterative loops, no wasted tokens.</p>
-      </div>
-      <div class="val-card">
-        <div class="val-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <div class="compare-flow">
+          <div class="compare-step">Think: "Check weather first"</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Act: check_weather()</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Think: "It rains, get umbrella"</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Act: grab_umbrella()</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Think: "Now check calendar"</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Act: check_calendar()</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Think: "Now make lunch"</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Act: make_lunch()</div>
         </div>
-        <h3>Parallel DAG Execution</h3>
-        <p>Steps run concurrently based on dependency topology. Speculative execution reduces wall time further.</p>
+        <div class="compare-verdict">Sequential. One LLM call per step. Cannot parallelize independent tasks.</div>
       </div>
-      <div class="val-card">
-        <div class="val-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+
+      <div class="compare-card">
+        <div class="compare-header">
+          <div class="compare-badge compare-badge-dim">Plan & Execute</div>
+          <span class="compare-calls">5 LLM calls</span>
         </div>
-        <h3>Evolutionary Memory</h3>
-        <p>Every execution is scored and persisted. Plans converge to optimal over repeated runs.</p>
-      </div>
-      <div class="val-card">
-        <div class="val-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        <div class="compare-flow">
+          <div class="compare-step">Plan: [weather, calendar, umbrella, lunch]</div>
+          <div class="compare-arrow">call LLM</div>
+          <div class="compare-step">Execute: check_weather()</div>
+          <div class="compare-arrow">call LLM to summarize</div>
+          <div class="compare-step">Execute: check_calendar()</div>
+          <div class="compare-arrow">call LLM to summarize</div>
+          <div class="compare-step">Execute: grab_umbrella()</div>
+          <div class="compare-arrow">call LLM to summarize</div>
+          <div class="compare-step">Execute: make_lunch()</div>
         </div>
-        <h3>Graph Optimization</h3>
-        <p>Dead-step elimination, duplicate merge, and dependency relaxation run automatically before execution.</p>
+        <div class="compare-verdict">Plans once, but runs everything sequentially. Always grabs umbrella -- no conditional logic.</div>
       </div>
+
+      <div class="compare-card">
+        <div class="compare-header">
+          <div class="compare-badge compare-badge-dim">Chain-of-Tools</div>
+          <span class="compare-calls">1 LLM call</span>
+        </div>
+        <div class="compare-flow">
+          <div class="compare-step">Chain: weather &rarr; umbrella &rarr; sunglasses &rarr; calendar &rarr; lunch</div>
+          <div class="compare-arrow">execute sequentially</div>
+          <div class="compare-step">check_weather()</div>
+          <div class="compare-step compare-step-bad">grab_umbrella()</div>
+          <div class="compare-step compare-step-bad">grab_sunglasses()</div>
+          <div class="compare-step">check_calendar()</div>
+          <div class="compare-step">make_lunch()</div>
+        </div>
+        <div class="compare-verdict">Runs both umbrella AND sunglasses. No branching. No parallelism. Wasted steps.</div>
+      </div>
+
+      <div class="compare-card compare-card-sir">
+        <div class="compare-header">
+          <div class="compare-badge compare-badge-sir">SIR</div>
+          <span class="compare-calls">1 LLM call</span>
+        </div>
+        <div class="compare-flow">
+          <div class="compare-step compare-step-sir">Full DAG in one shot:</div>
+          <div class="compare-dag">
+            <div class="compare-dag-row">
+              <div class="compare-dag-node">check_weather()</div>
+              <div class="compare-dag-node">check_calendar()</div>
+              <div class="compare-dag-node">make_lunch()</div>
+            </div>
+            <div class="compare-dag-arrow">&darr; weather result</div>
+            <div class="compare-dag-row">
+              <div class="compare-dag-node compare-dag-cond">if rain &rarr; umbrella</div>
+              <div class="compare-dag-node compare-dag-cond">else &rarr; sunglasses</div>
+            </div>
+          </div>
+        </div>
+        <div class="compare-verdict compare-verdict-sir">One call. Three tasks in parallel. Conditional branch -- only the right path runs. Zero waste.</div>
+      </div>
+
     </div>
   </div>
 </section>
@@ -532,6 +638,93 @@ footer{border-top:1px solid var(--border);padding:40px 0}
           </button>
         </div>
       </div>
+    </div>
+  </div>
+</section>
+
+<!-- UNDER THE HOOD -->
+<section class="hood-sec" id="under-the-hood">
+  <div class="c">
+    <div class="sec-header">
+      <div class="sec-label">Under the hood</div>
+      <h2 class="sec-title">What makes the <em>DAG powerful</em></h2>
+      <p class="sec-sub">Every feature works together in a single inference cycle.</p>
+    </div>
+    <div class="hood-grid">
+
+      <div class="hood-card hood-card-wide">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></div>
+        <h4>Graph Optimization</h4>
+        <p>After the LLM emits the DAG, three compiler passes run automatically before any tool executes.</p>
+        <div class="hood-passes">
+          <div class="hood-pass">
+            <div class="hood-pass-name">Dead-step elimination</div>
+            <div class="hood-pass-desc">Removes steps whose output is never referenced by any downstream step.</div>
+          </div>
+          <div class="hood-pass">
+            <div class="hood-pass-name">Duplicate merge</div>
+            <div class="hood-pass-desc">Detects steps calling the same tool with identical args and merges them into one.</div>
+          </div>
+          <div class="hood-pass">
+            <div class="hood-pass-name">Dependency relaxation</div>
+            <div class="hood-pass-desc">Strips unnecessary edges so independent steps can run in parallel.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hood-card">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg></div>
+        <h4>Evolutionary Memory</h4>
+        <p>Every executed DAG is scored and persisted in a binary file (<code>dags.bin</code>) using msgpack with vector embeddings.</p>
+        <div class="hood-timeline">
+          <div class="hood-tl-item">
+            <div class="hood-tl-dot"></div>
+            <div><strong>Run 1</strong> -- LLM generates plan, executes, scores each step 0-10, stores in memory.</div>
+          </div>
+          <div class="hood-tl-item">
+            <div class="hood-tl-dot"></div>
+            <div><strong>Run 2</strong> -- Semantic search finds the prior plan. LLM sees scores and notes, improves the graph.</div>
+          </div>
+          <div class="hood-tl-item">
+            <div class="hood-tl-dot"></div>
+            <div><strong>Run 3+</strong> -- Steps scoring below threshold get <strong>deprecated</strong>. LLM replaces them with better alternatives.</div>
+          </div>
+          <div class="hood-tl-item">
+            <div class="hood-tl-dot hood-tl-dot-green"></div>
+            <div><strong>Run N</strong> -- Converges to the optimal action graph for this task class.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hood-card">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+        <h4>Speculative Execution</h4>
+        <p>While the current layer runs, SIR pre-launches steps from the next layer whose dependencies are already resolved. If the speculation is valid, the result is kept -- otherwise discarded and re-run. This shaves latency on deep sequential DAGs without sacrificing correctness.</p>
+      </div>
+
+      <div class="hood-card">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+        <h4>DAG Branching</h4>
+        <p>Steps can define <strong>alternatives</strong> -- multiple tool strategies that race in parallel. The winner is selected by strategy:</p>
+        <div class="hood-strategies">
+          <div class="hood-strat"><code>fastest</code> first to succeed wins</div>
+          <div class="hood-strat"><code>shortest</code> shortest output wins</div>
+          <div class="hood-strat"><code>longest</code> most detailed output wins</div>
+        </div>
+      </div>
+
+      <div class="hood-card">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M3 16v5h5"/><path d="M21 16v5h-5"/><path d="M21 3l-7 7"/><path d="M3 3l7 7"/><path d="M3 21l7-7"/><path d="M21 21l-7-7"/></svg></div>
+        <h4>Fan-out (Map-Reduce)</h4>
+        <p>A single step can iterate over a dynamic collection in parallel. The <code>foreach</code> field accepts both runtime references (<code>$s1.result</code>) and inline arrays. All iterations run concurrently across available workers.</p>
+      </div>
+
+      <div class="hood-card">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></div>
+        <h4>Token Compression</h4>
+        <p>SIR uses single-character JSON aliases (<code>t</code>, <code>a</code>, <code>d</code>, <code>c</code>, <code>f</code>, <code>fs</code>) in both the prompt and the LLM output. The parser auto-expands them. This saves 30-40 tokens per step -- significant at scale.</p>
+      </div>
+
     </div>
   </div>
 </section>
