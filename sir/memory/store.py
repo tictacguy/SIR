@@ -57,13 +57,13 @@ class Embedder:
     @staticmethod
     def _fallback_embed(text: str, dim: int = 128) -> list[float]:
         """Deterministic character-trigram embedding (no external deps)."""
+        import hashlib
         vec = [0.0] * dim
         t = text.lower()
         for i in range(len(t) - 2):
             trigram = t[i:i + 3]
-            h = hash(trigram) % dim
+            h = int(hashlib.md5(trigram.encode()).hexdigest(), 16) % dim
             vec[h] += 1.0
-        # L2 normalise
         norm = math.sqrt(sum(x * x for x in vec)) or 1.0
         return [x / norm for x in vec]
 
@@ -137,6 +137,42 @@ class Memory:
         return record
 
     # ── Evolutionary scoring (from single-call prior_scores) ────────
+
+    def auto_score(self, logic_id: str, graph_result: GraphResult) -> LogicRecord | None:
+        """Auto-score steps based on execution results (no LLM scores needed)."""
+        record = next((r for r in self._records if r.logic_id == logic_id), None)
+        if not record:
+            return None
+
+        total = 0.0
+        for sr in record.steps:
+            sid = sr.step.id
+            sr.executions += 1
+            step_res = next((r for r in graph_result.steps if r.step_id == sid), None)
+            if step_res:
+                if step_res.status == StepStatus.SUCCESS:
+                    auto = 8.0 + min(2.0, 2000.0 / max(step_res.duration_ms, 1))
+                elif step_res.status == StepStatus.SKIPPED:
+                    auto = 5.0
+                else:
+                    auto = 2.0
+                sr.score = sr.score * 0.6 + auto * 0.4
+                if step_res.status == StepStatus.FAILED and step_res.error:
+                    sr.notes.append(f"auto: failed — {step_res.error[:100]}")
+                    sr.notes = sr.notes[-10:]
+
+            if sr.executions >= 3 and sr.score < self.threshold:
+                sr.deprecated = True
+                sr.notes.append(
+                    f"auto: deprecated (score {sr.score:.1f} < {self.threshold})"
+                )
+            total += sr.score
+
+        record.avg_score = total / len(record.steps) if record.steps else 0
+        record.last_used_at = time.time()
+        record.times_used += 1
+        self._save()
+        return record
 
     def update_scores(
         self,

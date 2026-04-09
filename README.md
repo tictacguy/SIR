@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/logo.png" alt="SIR Logo" width="200">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR-Agent/main/docs/static/logo.png" alt="SIR Logo" width="200">
 </p>
 
 <h1 align="center">SIR — Single-Input-Reasoning</h1>
@@ -18,7 +18,7 @@
 
 SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching, speculative execution, and DAG branching.
 
-🌐 Visit the [SIR website](https://tictacguy.github.io/SIR/) for a clear and easy introduction!
+Visit the [SIR website](https://tictacguy.github.io/SIR/) for a clear and easy introduction.
 
 ## Table of Contents
 
@@ -34,6 +34,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Providers](#providers)
 - [Configuration](#configuration)
 - [CLI](#cli)
+- [Web Dashboard](#web-dashboard)
 - [DAG Visualization](#dag-visualization)
 - [Roadmap](#roadmap)
 - [License](#license)
@@ -51,13 +52,14 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 </tr>
 </thead>
 <tbody>
-<tr><td>LLM calls per task</td><td align="center">N (one per step)</td><td align="center">1 + N</td><td align="center">1</td><td align="center"><strong>1</strong></td></tr>
+<tr><td>LLM calls per task</td><td align="center">N (one per step)</td><td align="center">1 + N</td><td align="center">1</td><td align="center"><strong>1 or 1+1</strong></td></tr>
 <tr><td>Parallel execution</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Full DAG</strong></td></tr>
 <tr><td>Adaptive tool selection</td><td align="center">Yes (slow)</td><td align="center">Yes (slow)</td><td align="center">No, hardcoded</td><td align="center"><strong>Yes (1 call)</strong></td></tr>
 <tr><td>Conditional branching</td><td align="center">Via LLM re-call</td><td align="center">Via LLM re-call</td><td align="center">No</td><td align="center"><strong>Local eval</strong></td></tr>
 <tr><td>Fan-out (map-reduce)</td><td align="center">Manual</td><td align="center">Manual</td><td align="center">No</td><td align="center"><strong>Built-in</strong></td></tr>
 <tr><td>Speculative execution</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
 <tr><td>DAG branching (multi-path)</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
+<tr><td>Post-execution reasoning</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes (same session)</strong></td></tr>
 <tr><td>Post-LLM graph optimization</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
 <tr><td>Evolutionary memory</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>dags.bin</strong></td></tr>
 <tr><td>Token efficiency</td><td align="center">Low</td><td align="center">Low</td><td align="center">Medium</td><td align="center"><strong>Compressed</strong></td></tr>
@@ -122,10 +124,11 @@ sir.run(prompt, tools)
 | 1. Memory Lookup                 |  Semantic vector search in dags.bin
 | 2. Prompt Compilation            |  Compressed tool schemas + memory
 | 3. Single LLM Call               |  One inference -> full action graph
-| 4. Graph Optimization            |  Dead-step elimination, dedup, dep relaxation
+| 4. Graph Optimization            |  Dead-step elimination, dedup, dep inference
 | 5. Parallel Graph Execution      |  Topological sort -> async + speculative
-| 6. Evolutionary Scoring          |  Score steps, deprecate bad ones
-| 7. Memory Persistence            |  Save to dags.bin
+| 6. Reasoning Pass (if needed)    |  LLM reasons on real tool results
+| 7. Evolutionary Scoring          |  Score steps, deprecate bad ones
+| 8. Memory Persistence            |  Save to dags.bin
 +----------------------------------+
 ```
 
@@ -134,15 +137,15 @@ sir.run(prompt, tools)
 ### Overview
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/plots/benchmark_overview.png" alt="Benchmark Overview" width="100%">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR-Agent/main/docs/static/plots/benchmark_overview.png" alt="Benchmark Overview" width="100%">
 </p>
 
-### SIR vs Chain-of-Tools
+### SIR-Agent vs Chain-of-Tools
 
 SIR adaptively selects only the tools needed. Chain-of-Tools uses a hardcoded pipeline with unnecessary steps.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/plots/sir_vs_chain.png" alt="SIR vs Chain-of-Tools" width="100%">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR-Agent/main/docs/static/plots/sir_vs_chain.png" alt="SIR vs Chain-of-Tools" width="100%">
 </p>
 
 Benchmarked across 5 complexity levels (L1: 2 tools, L5: 11 parallel steps) using the same LLM:
@@ -171,13 +174,19 @@ Benchmarked across 5 complexity levels (L1: 2 tools, L5: 11 parallel steps) usin
 
 After the LLM generates the DAG, SIR runs three compiler passes before execution:
 
+- **Dependency inference** -- adds missing dependencies by analyzing `$sN` references in step arguments
 - **Dead-step elimination** -- removes steps whose output is never referenced
 - **Duplicate merge** -- merges steps calling the same tool with identical args
-- **Dependency relaxation** -- removes unnecessary dependencies to unlock parallelism
 
 ### Speculative Execution
 
 While the current layer executes, SIR speculatively launches steps from the next layer if their dependencies are already available. This reduces total wall time on deep DAGs.
+
+### Reasoning Pass
+
+When a task requires understanding, analysis, or synthesis of tool results, SIR automatically activates a reasoning pass. After all tools execute, their results are injected back into the same conversation and the LLM produces a final reasoned answer. The LLM decides during planning whether reasoning is needed (via the `nr` flag in the DAG). For pure data pipelines (fetch, transform, translate), no reasoning pass is triggered and SIR stays at 1 LLM call.
+
+As a fallback, SIR includes a lightweight heuristic that detects reasoning intent in the prompt. This is critical for smaller local models (7B-14B parameters) that may not reliably set the `nr` flag. The heuristic ensures that prompts like "explain", "summarize in your own words", or "what is the sentiment" always trigger the reasoning pass, regardless of model capability. This makes SIR production-ready across the full spectrum of LLMs — from local quantized models to frontier APIs.
 
 ### DAG Branching (Multi-Path)
 
@@ -358,10 +367,12 @@ class MyProvider(LLMProvider):
 ```python
 sir = SIR(
     provider=OllamaProvider(model="qwen2.5:14b"),
+    embed_provider=OpenAIProvider(model="unused", embed_model="text-embedding-3-small"),
     memory_path="dags.bin",           # binary memory file
     enable_memory=True,               # toggle memory system
     enable_optimizer=True,            # toggle graph compression
     enable_speculation=True,          # toggle speculative execution
+    enable_reasoning=True,            # toggle reasoning pass
     tool_mode="adaptive",             # "adaptive" | "strict" | "required"
     deprecation_threshold=3.0,        # score below this -> deprecated
     similarity_threshold=0.78,        # semantic memory match threshold
@@ -375,19 +386,90 @@ sir = SIR(
 ```bash
 sir run "Search AI news and summarize" -t tools.py
 sir run "..." -t tools.py --stream     # live streaming
+sir ui                                  # launch web dashboard
+sir ui --port 8080                      # custom port
 sir inspect                             # view evolutionary memory
 sir clear                               # clear memory
 ```
+
+## Web Dashboard
+
+SIR includes a local web dashboard for real-time DAG visualization, execution monitoring, and memory inspection.
+
+```bash
+pip install 'sir-agent[ui]'
+sir ui
+```
+
+Opens at `http://127.0.0.1:7437`. Features:
+
+- **Playground** -- enter a prompt, select provider/model, and run. View the reasoning output, raw LLM JSON, token count, and whether the task was completed in 1 or 1+1 LLM calls.
+- **Evolution explorer** -- browse all stored DAGs with an interactive canvas visualization. Inspect step scores, execution counts, deprecated steps, and score evolution over time.
+- **Raw LLM output** -- view the exact JSON the LLM produced for debugging.
+
+### Environment Variables
+
+The dashboard reads credentials from a `.env` file in the working directory. Supported variables:
+
+```bash
+# Ollama (default, no key needed)
+OLLAMA_HOST=http://localhost:11434
+
+# OpenAI
+OPENAI_API_KEY=sk-...
+
+# Anthropic Claude
+ANTHROPIC_API_KEY=sk-ant-...
+
+# Google Gemini
+GEMINI_API_KEY=...
+
+# AWS Bedrock
+AWS_REGION=us-east-1
+AWS_BEARER_TOKEN_BEDROCK=...
+
+# OpenRouter
+OPENROUTER_API_KEY=sk-or-...
+
+# Perplexity
+PERPLEXITY_API_KEY=pplx-...
+
+# Mistral
+MISTRAL_API_KEY=...
+```
+
+You can also enter API keys directly in the dashboard. The chat provider and embedding provider can be configured independently -- for example, use Bedrock for chat and OpenAI for embeddings.
+
+### Tools File
+
+The dashboard loads tools from a Python file. Create a file with `@tool` decorated functions:
+
+```python
+# tools.py
+from sir import tool
+
+@tool
+def search(query: str) -> str:
+    """Search the web."""
+    return requests.get(f"https://api.example.com?q={query}").text
+
+@tool
+def summarize(text: str) -> str:
+    """Summarize text."""
+    return text[:200]
+```
+
+Then enter `tools.py` in the Tools file field.
 
 ## DAG Visualization
 
 The following diagram shows an example of a DAG generated by SIR from a single LLM call. Each node represents a tool invocation, and edges represent data dependencies between steps.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tictacguy/SIR/main/static/dag.png" alt="SIR DAG Example" width="100%">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR-Agent/main/docs/static/dag.png" alt="SIR DAG Example" width="100%">
 </p>
 
-For more details visit the [SIR website](https://tictacguy.github.io/SIR/).
+🌐 For more details visit the [SIR website](https://tictacguy.github.io/SIR/).
 
 ## Roadmap
 

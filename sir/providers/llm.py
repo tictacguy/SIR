@@ -9,6 +9,12 @@ from typing import Any
 
 
 class LLMProvider(ABC):
+    def __init__(self):
+        self.last_input_tokens: int = 0
+        self.last_output_tokens: int = 0
+        self.total_input_tokens: int = 0
+        self.total_output_tokens: int = 0
+
     @abstractmethod
     async def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         """Send messages and return the raw text response."""
@@ -17,37 +23,56 @@ class LLMProvider(ABC):
         """Generate embedding vector. Override for real embeddings."""
         raise NotImplementedError
 
+    def _track_tokens(self, input_t: int, output_t: int) -> None:
+        self.last_input_tokens = input_t
+        self.last_output_tokens = output_t
+        self.total_input_tokens += input_t
+        self.total_output_tokens += output_t
+
 
 # ── Ollama ──────────────────────────────────────────────────────────
 
 class OllamaProvider(LLMProvider):
     def __init__(self, model: str = "qwen2.5:14b", host: str | None = None,
                  embed_model: str | None = None):
+        super().__init__()
         self.model = model
         self.host = host or os.getenv("OLLAMA_HOST")
         self.embed_model = embed_model
 
     async def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
-        from ollama import chat as ollama_chat
+        from ollama import Client
 
         def _call() -> str:
-            opts: dict[str, Any] = {"model": self.model, "messages": messages}
-            if self.host:
-                opts["host"] = self.host
-            return ollama_chat(**opts).message.content
+            client = Client(host=self.host) if self.host else Client()
+            resp = client.chat(model=self.model, messages=messages)
+            if isinstance(resp, dict):
+                text = resp.get("message", {}).get("content", "")
+                self._track_tokens(
+                    resp.get("prompt_eval_count", 0) or 0,
+                    resp.get("eval_count", 0) or 0,
+                )
+            else:
+                text = resp.message.content
+                self._track_tokens(
+                    getattr(resp, "prompt_eval_count", 0) or 0,
+                    getattr(resp, "eval_count", 0) or 0,
+                )
+            return text
 
         return await asyncio.to_thread(_call)
 
     async def embed(self, text: str) -> list[float]:
         if not self.embed_model:
             raise NotImplementedError("Set embed_model to use Ollama embeddings")
-        from ollama import embed as ollama_embed
+        from ollama import Client
 
         def _call() -> list[float]:
-            opts: dict[str, Any] = {"model": self.embed_model, "input": text}
-            if self.host:
-                opts["host"] = self.host
-            return ollama_embed(**opts).embeddings[0]
+            client = Client(host=self.host) if self.host else Client()
+            resp = client.embed(model=self.embed_model, input=text)
+            if isinstance(resp, dict):
+                return resp.get("embeddings", [[]])[0]
+            return resp.embeddings[0]
 
         return await asyncio.to_thread(_call)
 
@@ -59,6 +84,7 @@ class OpenAIProvider(LLMProvider):
 
     def __init__(self, model: str = "gpt-4o", api_key: str | None = None,
                  base_url: str | None = None, embed_model: str = "text-embedding-3-small"):
+        super().__init__()
         self.model = model
         self.api_key = api_key or os.getenv("OPENAI_API_KEY")
         self.base_url = base_url
@@ -74,6 +100,8 @@ class OpenAIProvider(LLMProvider):
             temperature=kwargs.get("temperature", 0.2),
             response_format={"type": "json_object"},
         )
+        if resp.usage:
+            self._track_tokens(resp.usage.prompt_tokens or 0, resp.usage.completion_tokens or 0)
         return resp.choices[0].message.content
 
     async def embed(self, text: str) -> list[float]:
@@ -89,6 +117,7 @@ class OpenAIProvider(LLMProvider):
 class ClaudeProvider(LLMProvider):
     def __init__(self, model: str = "claude-sonnet-4-20250514",
                  api_key: str | None = None):
+        super().__init__()
         self.model = model
         self.api_key = api_key or os.getenv("ANTHROPIC_API_KEY")
 
@@ -104,6 +133,11 @@ class ClaudeProvider(LLMProvider):
             system=system[0] if system else "",
             messages=chat,
         )
+        if hasattr(resp, "usage") and resp.usage:
+            self._track_tokens(
+                getattr(resp.usage, "input_tokens", 0) or 0,
+                getattr(resp.usage, "output_tokens", 0) or 0,
+            )
         return resp.content[0].text
 
 
@@ -125,6 +159,7 @@ class GeminiProvider(OpenAIProvider):
 class BedrockProvider(LLMProvider):
     def __init__(self, model: str = "anthropic.claude-sonnet-4-20250514-v1:0",
                  region: str | None = None, bearer_token: str | None = None):
+        super().__init__()
         self.model = model
         self.region = region or os.getenv("AWS_REGION", "us-east-1")
         self.bearer_token = bearer_token or os.getenv("AWS_BEARER_TOKEN_BEDROCK")
@@ -133,7 +168,7 @@ class BedrockProvider(LLMProvider):
         import boto3
         from botocore.config import Config
 
-        def _call() -> str:
+        def _call() -> tuple[str, int, int]:
             config = Config(read_timeout=300, connect_timeout=10,
                             retries={"max_attempts": 3, "mode": "adaptive"})
             client_kwargs: dict[str, Any] = {
@@ -160,12 +195,17 @@ class BedrockProvider(LLMProvider):
                 req["system"] = system
 
             resp = client.converse(**req)
+            usage = resp.get("usage", {})
+            in_t = usage.get("inputTokens", 0)
+            out_t = usage.get("outputTokens", 0)
             for item in resp["output"]["message"]["content"]:
                 if "text" in item:
-                    return item["text"]
+                    return item["text"], in_t, out_t
             raise ValueError("No text in Bedrock response")
 
-        return await asyncio.to_thread(_call)
+        text, in_t, out_t = await asyncio.to_thread(_call)
+        self._track_tokens(in_t, out_t)
+        return text
 
 
 # ── OpenRouter ──────────────────────────────────────────────────────

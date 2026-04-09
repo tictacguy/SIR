@@ -43,6 +43,7 @@ class Step(BaseModel):
 class ActionGraph(BaseModel):
     steps: list[Step]
     final_step: str | None = None
+    needs_reasoning: bool = False
     prior_scores: list[StepScore] = Field(default_factory=list)
 
 
@@ -70,6 +71,7 @@ class GraphResult(BaseModel):
     prompt: str
     steps: list[StepResult]
     final_result: Any = None
+    reasoning: str | None = None
     total_duration_ms: float = 0.0
     from_memory: bool = False
     optimizations_applied: list[str] = Field(default_factory=list)

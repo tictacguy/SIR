@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sir-agent"
-version = "0.0.1"
+version = "0.0.2"
 description = "Single-Input-Reasoning: one LLM call, full action graph execution with evolutionary memory"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -32,8 +32,8 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://tictacguy.github.io/SIR/"
-Repository = "https://github.com/tictacguy/SIR"
-Issues = "https://github.com/tictacguy/SIR/issues"
+Repository = "https://github.com/tictacguy/SIR-Agent"
+Issues = "https://github.com/tictacguy/SIR-Agent/issues"
 
 [project.optional-dependencies]
 ollama = ["ollama>=0.4"]
@@ -45,6 +45,7 @@ openrouter = ["openai>=1.0"]
 perplexity = ["openai>=1.0"]
 mistral = ["openai>=1.0"]
 all = ["ollama>=0.4", "openai>=1.0", "anthropic>=0.40", "boto3>=1.35"]
+ui = ["fastapi>=0.100", "uvicorn>=0.24", "websockets>=12.0"]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
 
 [project.scripts]
@@ -54,4 +55,4 @@ sir = "sir.cli:main"
 packages = ["sir"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["venv", "myenv", "test_env", "benchmarks", "examples", "tests", "static", "docs", ".env", "bedrock.py", "dag.md", "test_install.py"]
+exclude = ["venv", "myenv", "test_env", "benchmarks", "examples", "tests", "docs", ".env", "bedrock.py", "dag.md", "test_install.py"]

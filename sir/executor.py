@@ -61,6 +61,22 @@ async def execute_graph(
                     pass
 
     final = results.get(graph.final_step) if graph.final_step else None
+    # Fallback chain: if designated final_step has no result, walk backwards
+    if final is None:
+        # Try leaf nodes (steps no one depends on)
+        depended_on = set()
+        for s in graph.steps:
+            depended_on.update(s.depends_on)
+        for s in reversed(graph.steps):
+            if s.id not in depended_on and s.id in results:
+                final = results[s.id]
+                break
+        # Last resort: last successful result in execution order
+        if final is None:
+            for sr in reversed(step_results):
+                if sr.status == StepStatus.SUCCESS and sr.result is not None:
+                    final = sr.result
+                    break
     return GraphResult(
         prompt=user_prompt,
         steps=step_results,
@@ -87,7 +103,7 @@ async def execute_graph_stream(
                 if successes and sr:
                     results[sr[0].step_id] = successes
                 for s in sr:
-                    if s.status == StepStatus.FAILED:
+                    if s.status in (StepStatus.FAILED, StepStatus.SKIPPED):
                         failed_ids.add(s.step_id)
                     yield s
             elif isinstance(sr, StepResult):
@@ -103,7 +119,7 @@ def _collect_results(sr, results, failed_ids, step_results):
         if successes and sr:
             results[sr[0].step_id] = successes
         for s in sr:
-            if s.status == StepStatus.FAILED:
+            if s.status in (StepStatus.FAILED, StepStatus.SKIPPED):
                 failed_ids.add(s.step_id)
     elif isinstance(sr, StepResult):
         step_results.append(sr)
@@ -118,7 +134,8 @@ def _collect_results(sr, results, failed_ids, step_results):
 def _update_tracking(sr: StepResult, results: dict, failed_ids: set):
     if sr.status == StepStatus.SUCCESS:
         results[sr.step_id] = sr.result
-    elif sr.status == StepStatus.FAILED:
+    elif sr.status in (StepStatus.FAILED, StepStatus.SKIPPED):
+        failed_ids.add(sr.step_id)
         failed_ids.add(sr.step_id)
 
 

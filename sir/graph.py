@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
 from sir.models import ActionGraph, Condition, Step
+
+logger = logging.getLogger("sir")
 
 
 class GraphValidationError(Exception):
@@ -18,7 +21,7 @@ class GraphValidationError(Exception):
 _STEP_ALIASES = {"t": "tool", "a": "args", "d": "depends_on", "c": "condition", "f": "foreach", "r": "retry", "alt": "alternatives", "sel": "select"}
 _ALT_ALIASES = {"t": "tool", "a": "args"}
 _COND_ALIASES = {"op": "operator", "val": "value"}
-_ROOT_ALIASES = {"s": "steps", "fs": "final_step", "ps": "prior_scores"}
+_ROOT_ALIASES = {"s": "steps", "fs": "final_step", "ps": "prior_scores", "nr": "needs_reasoning"}
 _SCORE_ALIASES = {"sid": "step_id", "sc": "score", "n": "note"}
 
 
@@ -41,7 +44,7 @@ def _expand_step(s: dict) -> dict:
         elif key == "alternatives" and isinstance(v, list):
             v = [_expand_alt(a) if isinstance(a, dict) else a for a in v]
         elif key == "depends_on" and isinstance(v, str):
-            v = [v]  # coerce "s1" → ["s1"]
+            v = [x.strip() for x in v.split(",") if x.strip()]  # coerce "s1,s2" → ["s1", "s2"]
         out[key] = v
     return out
 
@@ -128,17 +131,49 @@ def parse_graph(raw: str) -> ActionGraph:
 def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
     ids = {s.id for s in graph.steps}
 
+    # Remove steps with unknown tools instead of crashing
+    valid_steps = []
     for step in graph.steps:
         if step.tool not in tool_names:
-            raise GraphValidationError(f"Step {step.id}: unknown tool '{step.tool}'")
-        # Remove unknown dependencies instead of crashing
+            logger.warning("Removing step %s: unknown tool '%s'", step.id, step.tool)
+            continue
+        # Remove unknown dependencies
         step.depends_on = [d for d in step.depends_on if d in ids]
+        valid_steps.append(step)
+    graph.steps = valid_steps
+    ids = {s.id for s in graph.steps}
 
-    if graph.final_step and graph.final_step not in ids:
-        # Auto-fix: pick last step
-        graph.final_step = graph.steps[-1].id if graph.steps else None
+    if not graph.steps:
+        raise GraphValidationError("No valid steps after filtering unknown tools")
 
-    _detect_cycles(graph.steps)
+    # Remove duplicate step IDs (keep first)
+    seen_ids: set[str] = set()
+    deduped: list[Step] = []
+    for s in graph.steps:
+        if s.id in seen_ids:
+            logger.warning("Removing duplicate step ID: %s", s.id)
+            continue
+        seen_ids.add(s.id)
+        deduped.append(s)
+    graph.steps = deduped
+    ids = {s.id for s in graph.steps}
+
+    # Fix final_step
+    if not graph.final_step or graph.final_step not in ids:
+        # Pick the deepest leaf node (most dependencies upstream)
+        depended_on = set()
+        for s in graph.steps:
+            depended_on.update(s.depends_on)
+        leaves = [s for s in graph.steps if s.id not in depended_on]
+        graph.final_step = leaves[-1].id if leaves else graph.steps[-1].id
+
+    # Break cycles by removing the back-edge
+    try:
+        _detect_cycles(graph.steps)
+    except GraphValidationError:
+        logger.warning("Cycle detected, attempting repair")
+        graph.steps = _break_cycles(graph.steps)
+        _detect_cycles(graph.steps)  # re-validate
 
 
 def _detect_cycles(steps: list[Step]) -> None:
@@ -158,6 +193,35 @@ def _detect_cycles(steps: list[Step]) -> None:
     for sid in adj:
         if color[sid] == WHITE:
             dfs(sid)
+
+
+def _break_cycles(steps: list[Step]) -> list[Step]:
+    """Remove back-edges to break cycles. Preserves as many deps as possible."""
+    adj: dict[str, list[str]] = {s.id: list(s.depends_on) for s in steps}
+    WHITE, GRAY, BLACK = 0, 1, 2
+    color: dict[str, int] = {sid: WHITE for sid in adj}
+    back_edges: list[tuple[str, str]] = []
+
+    def dfs(node: str) -> None:
+        color[node] = GRAY
+        for nb in adj.get(node, []):
+            if color.get(nb) == GRAY:
+                back_edges.append((node, nb))
+            elif color.get(nb, WHITE) == WHITE:
+                dfs(nb)
+        color[node] = BLACK
+
+    for sid in adj:
+        if color[sid] == WHITE:
+            dfs(sid)
+
+    step_map = {s.id: s for s in steps}
+    for src, dst in back_edges:
+        if src in step_map:
+            step_map[src].depends_on = [d for d in step_map[src].depends_on if d != dst]
+            logger.warning("Broke cycle: removed %s -> %s", src, dst)
+
+    return steps
 
 
 def topological_sort(steps: list[Step]) -> list[list[Step]]:
@@ -182,7 +246,7 @@ def topological_sort(steps: list[Step]) -> list[list[Step]]:
 
 # ── Variable resolution ─────────────────────────────────────────────
 
-_REF_PATTERN = re.compile(r"\$s\d+\.result")
+_REF_PATTERN = re.compile(r"\$s\d+(?:\.result)?")
 
 
 def resolve_refs(value: Any, results: dict[str, Any]) -> Any:
@@ -192,11 +256,17 @@ def resolve_refs(value: Any, results: dict[str, Any]) -> Any:
         match = _REF_PATTERN.fullmatch(value)
         if match:
             ref_id = value[1:].split(".")[0]
-            return results.get(ref_id, value)
+            resolved = results.get(ref_id)
+            if resolved is not None:
+                return resolved
+            return value
 
         def _replace(m: re.Match) -> str:
             ref_id = m.group(0)[1:].split(".")[0]
-            return str(results.get(ref_id, m.group(0)))
+            resolved = results.get(ref_id)
+            if resolved is not None:
+                return str(resolved)
+            return m.group(0)
 
         return _REF_PATTERN.sub(_replace, value)
     if isinstance(value, dict):

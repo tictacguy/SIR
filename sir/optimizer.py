@@ -15,6 +15,10 @@ def optimize_graph(graph: ActionGraph, tool_names: set[str]) -> tuple[ActionGrap
     steps = [s.model_copy(deep=True) for s in graph.steps]
     applied: list[str] = []
 
+    steps, n = _infer_dependencies(steps)
+    if n:
+        applied.append(f"dependency_inference: added {n} implicit deps from args")
+
     steps, n = _eliminate_dead_steps(steps, graph.final_step)
     if n:
         applied.append(f"dead_step_elimination: removed {n} unreachable steps")
@@ -23,16 +27,29 @@ def optimize_graph(graph: ActionGraph, tool_names: set[str]) -> tuple[ActionGrap
     if n:
         applied.append(f"duplicate_merge: merged {n} duplicate steps")
 
-    steps, n = _relax_dependencies(steps)
-    if n:
-        applied.append(f"dependency_relaxation: removed {n} unnecessary deps")
-
     optimized = ActionGraph(
         steps=steps,
         final_step=graph.final_step,
         prior_scores=graph.prior_scores,
     )
     return optimized, applied
+
+
+def _infer_dependencies(steps: list[Step]) -> tuple[list[Step], int]:
+    """Add missing dependencies inferred from $sN references in args."""
+    ids = {s.id for s in steps}
+    added = 0
+    for step in steps:
+        refs = set(_extract_refs(step.args))
+        if step.foreach and isinstance(step.foreach, str) and step.foreach.startswith("$"):
+            refs.add(step.foreach[1:].split(".")[0])
+        if step.condition:
+            refs.add(step.condition.ref[1:].split(".")[0])
+        for ref in refs:
+            if ref in ids and ref != step.id and ref not in step.depends_on:
+                step.depends_on.append(ref)
+                added += 1
+    return steps, added
 
 
 def _eliminate_dead_steps(steps: list[Step], final_step: str | None) -> tuple[list[Step], int]:
@@ -93,7 +110,7 @@ def _extract_refs(value: Any) -> list[str]:
     import re
     refs = []
     if isinstance(value, str):
-        for m in re.finditer(r"\$s(\d+)\.result", value):
+        for m in re.finditer(r"\$s(\d+)(?:\.result)?", value):
             refs.append(f"s{m.group(1)}")
     elif isinstance(value, dict):
         for v in value.values():
@@ -174,7 +191,7 @@ def _rewrite_refs(value: Any, remap: dict[str, str]) -> Any:
             ref_id = m.group(0)[1:].split(".")[0]
             new_id = remap.get(ref_id, ref_id)
             return m.group(0).replace(ref_id, new_id)
-        return re.sub(r"\$s\d+\.result", _replace, value)
+        return re.sub(r"\$s\d+(?:\.result)?", _replace, value)
     if isinstance(value, dict):
         return {k: _rewrite_refs(v, remap) for k, v in value.items()}
     if isinstance(value, list):

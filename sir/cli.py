@@ -58,7 +58,7 @@ def _load_tools_from_module(module_path: str) -> list[ToolSpec]:
 
 
 @click.group()
-@click.version_option(package_name="sir-sdk")
+@click.version_option(package_name="sir-agent")
 def cli():
     """SIR — Single-Input-Reasoning CLI"""
 
@@ -200,6 +200,21 @@ def clear(memory: str):
     from sir.memory.store import Memory
     Memory(path=memory).clear()
     console.print("[green]Memory cleared.[/green]")
+
+
+@cli.command()
+@click.option("--host", default="127.0.0.1", help="Host to bind")
+@click.option("--port", default=7437, help="Port to bind")
+@click.option("--memory", default="dags.bin", help="Memory file path")
+def ui(host: str, port: int, memory: str):
+    """Launch the SIR web dashboard."""
+    try:
+        from sir.ui.server import start
+    except ImportError as e:
+        console.print(f"[red]UI dependencies not installed: {e}\nRun: pip install 'sir-agent[ui]'[/red]")
+        raise SystemExit(1)
+    console.print(f"[cyan]SIR Dashboard[/cyan] → http://{host}:{port}")
+    start(host=host, port=port, memory=memory)
 
 
 def _make_provider(name: str, model: str, api_key: str | None):

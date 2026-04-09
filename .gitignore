@@ -15,10 +15,6 @@
 !docs/
 !docs/**
 
-# Allow static assets
-!static/
-!static/**
-
 # Always ignore
 __pycache__/
 *.pyc

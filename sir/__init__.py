@@ -4,5 +4,5 @@ from sir.core import SIR
 from sir.tool import tool
 from sir.models import StepResult, GraphResult
 
-__version__ = "0.0.1"
+__version__ = "0.0.2"
 __all__ = ["SIR", "tool", "StepResult", "GraphResult"]

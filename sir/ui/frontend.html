@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIR — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#1a1a1a;--bg-2:#212121;--bg-card:#252525;--bg-hover:#2c2c2c;
+  --text:#ebebeb;--text-muted:#808080;--text-dim:#4a4a4a;--accent:#f0f0f0;
+  --green:#b8f5b0;--green-dim:#3a5c36;--red:#e88;--red-dim:#5c3636;
+  --yellow:#f5e6b0;--yellow-dim:#5c5336;
+  --border:#303030;--border-hover:#444;
+  --mono:'DM Mono',monospace;--sans:'DM Sans',sans-serif;--serif:'Instrument Serif',serif;
+}
+html{scroll-behavior:smooth;scrollbar-width:none}
+html::-webkit-scrollbar{display:none}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden;display:flex;flex-direction:column;min-height:100vh}
+*::-webkit-scrollbar{display:none}
+*{scrollbar-width:none}
+
+nav{border-bottom:1px solid var(--border);backdrop-filter:blur(20px);background:rgba(26,26,26,.85);position:sticky;top:0;z-index:100}
+.nav-inner{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 24px}
+.nav-brand{font-size:14px;font-weight:500;color:var(--accent);font-family:var(--mono);display:flex;align-items:center;gap:10px}
+.nav-brand span{color:var(--text-dim);font-weight:300}
+.nav-tabs{display:flex;gap:0}
+.nav-tab{font-size:12px;color:var(--text-dim);padding:14px 20px;cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;font-family:var(--mono)}
+.nav-tab:hover{color:var(--text-muted)}
+.nav-tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+
+.main{flex:1;display:flex;flex-direction:column}
+.panel{display:none;flex:1;padding:24px}
+.panel.active{display:flex;flex-direction:column;gap:24px}
+
+.playground-top{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.input-group{display:flex;flex-direction:column;gap:12px}
+.input-group label{font-size:11px;font-family:var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.08em}
+.input-field{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-family:var(--sans);font-size:14px;outline:none;resize:none;transition:border-color .15s}
+.input-field:focus{border-color:var(--border-hover)}
+textarea.input-field{min-height:80px}
+select.input-field{cursor:pointer;appearance:none}
+.btn-run{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 20px;background:var(--accent);color:#1a1a1a;border:none;border-radius:8px;font-size:13px;font-weight:500;font-family:var(--mono);cursor:pointer;transition:all .15s}
+.btn-run:hover{background:#d8d8d8}
+.btn-run:disabled{opacity:.4;cursor:not-allowed}
+.btn-run svg{width:14px;height:14px}
+
+.cluster{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.cluster h4{font-size:11px;font-family:var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+.cluster-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cluster-row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+
+.call-indicator{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--bg-card);border:1px solid var(--green-dim);border-radius:10px;font-family:var(--mono);font-size:12px}
+.call-badge{display:flex;align-items:center;gap:6px;color:var(--green);font-weight:500}
+.call-badge svg{width:14px;height:14px;stroke:var(--green)}
+.call-desc{color:var(--text-dim);font-size:11px}
+.call-indicator.reasoning{border-color:var(--yellow-dim)}
+.call-indicator.reasoning .call-badge{color:var(--yellow)}
+.call-indicator.reasoning .call-badge svg{stroke:var(--yellow)}
+
+.status-bar{display:flex;align-items:center;gap:16px;padding:12px 16px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;font-size:12px;font-family:var(--mono)}
+.status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.status-dot.idle{background:var(--text-dim)}
+.status-dot.planning{background:var(--yellow);animation:pulse 1s ease-in-out infinite}
+.status-dot.running{background:var(--green);animation:pulse 1s ease-in-out infinite}
+.status-dot.done{background:var(--green)}
+.status-dot.error{background:var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.status-text{color:var(--text-muted)}
+.status-metrics{margin-left:auto;display:flex;gap:16px;color:var(--text-dim)}
+.status-metric span{color:var(--accent)}
+
+.final-result{background:var(--bg-card);border:1px solid var(--green-dim);border-radius:12px;padding:20px}
+.final-result h4{font-size:12px;font-family:var(--mono);color:var(--green);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+.final-result pre{font-family:var(--mono);font-size:12px;color:var(--text-muted);white-space:pre-wrap;word-wrap:break-word;line-height:1.6;max-height:none}
+
+/* MEMORY DAG CANVAS */
+.mem-dag{margin-bottom:24px}
+.mem-dag canvas{width:100%;border-radius:8px;background:var(--bg-2);border:1px solid var(--border)}
+
+/* MEMORY TIMELINE */
+.mem-timeline{margin-top:20px}
+.mem-timeline h4{font-size:12px;font-family:var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:14px}
+.tl-chart{display:flex;flex-direction:column;gap:10px}
+.tl-bar-row{display:flex;align-items:center;gap:10px}
+.tl-bar-label{font-size:11px;font-family:var(--mono);color:var(--text-dim);min-width:80px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-bar-track{flex:1;height:20px;background:var(--bg-2);border-radius:4px;overflow:hidden;position:relative}
+.tl-bar-fill{height:100%;border-radius:4px;transition:width .6s ease}
+.tl-bar-fill.good{background:var(--green-dim)}
+.tl-bar-fill.mid{background:var(--yellow-dim)}
+.tl-bar-fill.bad{background:var(--red-dim)}
+.tl-bar-score{font-size:11px;font-family:var(--mono);min-width:36px;text-align:left}
+.tl-bar-score.good{color:var(--green)}
+.tl-bar-score.mid{color:var(--yellow)}
+.tl-bar-score.bad{color:var(--red)}
+.tl-bar-meta{font-size:10px;font-family:var(--mono);color:var(--text-dim);min-width:50px}
+.tl-bar-dep{font-size:9px;color:var(--red);margin-left:4px}
+
+/* MEMORY PANEL */
+.memory-grid{display:grid;grid-template-columns:320px 1fr;gap:16px;flex:1;min-height:0}
+.memory-list{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.memory-list-title{font-size:11px;font-family:var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.mem-item{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:12px;cursor:pointer;transition:all .15s}
+.mem-item:hover{border-color:var(--border-hover)}
+.mem-item.active{border-color:var(--accent)}
+.mem-prompt{font-size:12px;color:var(--text-muted);margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mem-meta{display:flex;gap:12px;font-size:10px;font-family:var(--mono);color:var(--text-dim)}
+.mem-meta span{color:var(--green)}
+.memory-detail{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:20px;overflow-y:auto}
+.memory-detail-empty{display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-dim);font-size:13px;font-family:var(--mono)}
+.mem-detail-header{margin-bottom:20px}
+.mem-detail-header h3{font-size:16px;font-weight:400;color:var(--accent);margin-bottom:8px}
+.mem-detail-header p{font-size:13px;color:var(--text-muted)}
+.mem-section-title{font-size:12px;font-family:var(--mono);color:var(--text-dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.mem-steps{display:flex;flex-direction:column;gap:8px;margin-bottom:24px}
+.mem-step{display:grid;grid-template-columns:48px 1fr 60px 60px;gap:12px;align-items:center;background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:12px}
+.mem-step-id{font-size:11px;font-family:var(--mono);color:var(--text-dim)}
+.mem-step-tool{font-size:12px;font-family:var(--mono);color:var(--text-muted)}
+.mem-step-score{font-size:12px;font-family:var(--mono);text-align:right}
+.mem-step-score.good{color:var(--green)}
+.mem-step-score.mid{color:var(--yellow)}
+.mem-step-score.bad{color:var(--red)}
+.mem-step-status{font-size:10px;font-family:var(--mono);text-align:right}
+.mem-step-status.dep{color:var(--red)}
+.mem-step-status.act{color:var(--green)}
+.mem-step-notes{grid-column:1/-1;font-size:11px;color:var(--text-dim);padding-top:6px;border-top:1px solid var(--border)}
+
+@media(max-width:768px){
+  .playground-top{grid-template-columns:1fr}
+  .cluster-row,.cluster-row-3{grid-template-columns:1fr}
+  .memory-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-inner">
+    <div class="nav-brand">
+      <img src="/static/logo_web.svg" alt="SIR" style="height:24px;width:auto">
+      <span>dashboard</span>
+    </div>
+    <div class="nav-tabs">
+      <div class="nav-tab active" data-panel="playground">Playground</div>
+      <div class="nav-tab" data-panel="memory">Evolution</div>
+    </div>
+  </div>
+</nav>
+
+<div class="main">
+  <!-- PLAYGROUND -->
+  <div class="panel active" id="playground">
+    <div class="playground-top">
+      <div class="cluster">
+        <h4>Task</h4>
+        <div class="input-group">
+          <label>Prompt</label>
+          <textarea class="input-field" id="prompt" placeholder="Search AI news, summarize, and translate to Italian..."></textarea>
+        </div>
+        <div class="input-group">
+          <label>Tools file</label>
+          <input class="input-field" id="tools-path" placeholder="tools.py" value="tools.py">
+        </div>
+      </div>
+
+      <div class="cluster">
+        <h4>Chat provider</h4>
+        <div class="cluster-row-3">
+          <div class="input-group">
+            <label>Provider</label>
+            <select class="input-field" id="provider">
+              <option value="ollama">Ollama</option>
+              <option value="openai">OpenAI</option>
+              <option value="claude">Claude</option>
+              <option value="gemini">Gemini</option>
+              <option value="bedrock">Bedrock</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="perplexity">Perplexity</option>
+              <option value="mistral">Mistral</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label>Model</label>
+            <input class="input-field" id="model" placeholder="qwen2.5:14b" value="qwen2.5:14b">
+          </div>
+          <div class="input-group" id="api-key-group">
+            <label>API Key</label>
+            <input class="input-field" id="api-key" type="password" placeholder="From .env">
+          </div>
+        </div>
+        <div class="input-group" id="host-group">
+          <label>Host</label>
+          <input class="input-field" id="host" placeholder="http://localhost:11434" value="http://localhost:11434">
+        </div>
+
+        <h4>Embedding provider</h4>
+        <div class="cluster-row-3">
+          <div class="input-group">
+            <label>Provider</label>
+            <select class="input-field" id="embed-provider">
+              <option value="ollama">Ollama</option>
+              <option value="openai">OpenAI</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label>Model</label>
+            <input class="input-field" id="embed-model" placeholder="nomic-embed-text" value="nomic-embed-text">
+          </div>
+          <div class="input-group" id="embed-key-group">
+            <label>API Key</label>
+            <input class="input-field" id="embed-api-key" type="password" placeholder="From .env">
+          </div>
+        </div>
+        <div class="input-group" id="embed-host-group">
+          <label>Host</label>
+          <input class="input-field" id="embed-host" placeholder="http://localhost:11434" value="http://localhost:11434">
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:12px">
+      <div class="call-indicator" id="call-indicator">
+        <div class="call-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <span id="call-badge-text">Single inference</span>
+        </div>
+        <div class="call-desc" id="call-desc">1 LLM call — full DAG planned and executed locally</div>
+        <div class="call-desc" id="call-tokens" style="color:var(--accent)"></div>
+      </div>
+      <div class="status-bar" style="flex:1">
+        <div class="status-dot idle" id="status-dot"></div>
+        <div class="status-text" id="status-text">Idle</div>
+        <div class="status-metrics" id="status-metrics">
+          <div class="status-metric">Steps: <span id="m-steps">0</span></div>
+          <div class="status-metric">Time: <span id="m-time">--</span></div>
+          <div class="status-metric">Memory: <span id="m-memory">--</span></div>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn-run" id="btn-run" onclick="runDAG()" style="width:100%">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      Run
+    </button>
+
+    <div class="final-result" id="reasoning-result" style="display:none">
+      <h4 style="color:var(--accent)">Reasoning</h4>
+      <pre id="reasoning-text" style="color:var(--text)"></pre>
+    </div>
+
+    <div class="final-result" id="final-result" style="display:none">
+      <h4>Final result</h4>
+      <pre id="final-result-text"></pre>
+    </div>
+
+    <div class="final-result" id="raw-output" style="display:none;border-color:var(--border)">
+      <h4 style="color:var(--text-dim)">Raw LLM output</h4>
+      <pre id="raw-output-text" style="color:var(--text-dim)"></pre>
+    </div>
+  </div>
+
+  <!-- EVOLUTION -->
+  <div class="panel" id="memory">
+    <div class="memory-grid">
+      <div class="memory-list" id="memory-list">
+        <div class="memory-list-title">Stored DAGs</div>
+      </div>
+      <div class="memory-detail" id="memory-detail">
+        <div class="memory-detail-empty">Select a record to inspect</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var ws = null;
+
+var providerDefaults = {
+  ollama:     {model:'qwen2.5:14b', embed:'nomic-embed-text', showHost:true, showKey:false},
+  openai:     {model:'gpt-4o', embed:'text-embedding-3-small', showHost:false, showKey:true},
+  claude:     {model:'claude-sonnet-4-20250514', embed:'', showHost:false, showKey:true},
+  gemini:     {model:'gemini-2.5-flash', embed:'', showHost:false, showKey:true},
+  bedrock:    {model:'anthropic.claude-sonnet-4-20250514-v1:0', embed:'', showHost:false, showKey:false},
+  openrouter: {model:'openai/gpt-4o', embed:'', showHost:false, showKey:true},
+  perplexity: {model:'sonar-pro', embed:'', showHost:false, showKey:true},
+  mistral:    {model:'mistral-large-latest', embed:'', showHost:false, showKey:true}
+};
+
+document.getElementById('provider').addEventListener('change', function() {
+  var cfg = providerDefaults[this.value] || providerDefaults.ollama;
+  document.getElementById('model').value = cfg.model;
+  document.getElementById('embed-model').value = cfg.embed;
+  document.getElementById('host-group').style.display = cfg.showHost ? '' : 'none';
+  document.getElementById('api-key-group').style.display = cfg.showKey ? '' : 'none';
+});
+
+document.getElementById('embed-provider').addEventListener('change', function() {
+  var v = this.value;
+  document.getElementById('embed-key-group').style.display = (v === 'openai') ? '' : 'none';
+  document.getElementById('embed-host-group').style.display = (v === 'ollama') ? '' : 'none';
+  if (v === 'ollama') document.getElementById('embed-model').value = 'nomic-embed-text';
+  else if (v === 'openai') document.getElementById('embed-model').value = 'text-embedding-3-small';
+});
+
+(function(){
+  var cfg = providerDefaults[document.getElementById('provider').value];
+  if(cfg){
+    document.getElementById('host-group').style.display = cfg.showHost ? '' : 'none';
+    document.getElementById('api-key-group').style.display = cfg.showKey ? '' : 'none';
+    document.getElementById('embed-model').value = cfg.embed;
+  }
+  document.getElementById('embed-key-group').style.display = 'none';
+  document.getElementById('embed-host-group').style.display = '';
+})();
+
+document.querySelectorAll('.nav-tab').forEach(function(tab) {
+  tab.addEventListener('click', function() {
+    document.querySelectorAll('.nav-tab').forEach(function(t) { t.classList.remove('active'); });
+    document.querySelectorAll('.panel').forEach(function(p) { p.classList.remove('active'); });
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.panel).classList.add('active');
+    if (tab.dataset.panel === 'memory') loadMemory();
+  });
+});
+
+function setStatus(state, text) {
+  var dot = document.getElementById('status-dot');
+  dot.className = 'status-dot ' + state;
+  document.getElementById('status-text').textContent = text;
+}
+
+function runDAG() {
+  var prompt = document.getElementById('prompt').value.trim();
+  var toolsPath = document.getElementById('tools-path').value.trim();
+  var provider = document.getElementById('provider').value;
+  var model = document.getElementById('model').value.trim();
+  if (!prompt || !toolsPath) return;
+
+  document.getElementById('reasoning-result').style.display = 'none';
+  document.getElementById('final-result').style.display = 'none';
+  document.getElementById('raw-output').style.display = 'none';
+  document.getElementById('m-steps').textContent = '0';
+  document.getElementById('m-time').textContent = '--';
+  document.getElementById('m-memory').textContent = '--';
+
+  document.getElementById('btn-run').disabled = true;
+  document.getElementById('call-indicator').className = 'call-indicator';
+  document.getElementById('call-badge-text').textContent = 'Single inference';
+  document.getElementById('call-desc').textContent = '1 LLM call — full DAG planned and executed locally';
+  document.getElementById('call-tokens').textContent = '';
+  setStatus('planning', 'Planning...');
+
+  var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/ws/run');
+
+  ws.onopen = function() {
+    ws.send(JSON.stringify({
+      prompt: prompt,
+      tools_module: toolsPath,
+      model: model,
+      provider: provider,
+      api_key: document.getElementById('api-key').value.trim() || null,
+      host: document.getElementById('host').value.trim() || null,
+      embed_provider: document.getElementById('embed-provider').value,
+      embed_model: document.getElementById('embed-model').value.trim() || null,
+      embed_api_key: document.getElementById('embed-api-key').value.trim() || null,
+      embed_host: document.getElementById('embed-host').value.trim() || null
+    }));
+  };
+
+  ws.onmessage = function(e) {
+    var msg = JSON.parse(e.data);
+    if (msg.type === 'planning') {
+      setStatus('planning', 'LLM generating DAG...');
+    } else if (msg.type === 'tools') {
+      setStatus('planning', 'Tools loaded: ' + msg.tools.map(function(t){return t.name}).join(', '));
+    } else if (msg.type === 'graph') {
+      // graph structure received — no visualization in playground
+    } else if (msg.type === 'reasoning') {
+      setStatus('running', 'Reasoning on tool results...');
+      document.getElementById('reasoning-result').style.display = 'block';
+      document.getElementById('reasoning-text').textContent = msg.text;
+    } else if (msg.type === 'step') {
+      setStatus('running', 'Executing: ' + msg.step_id);
+    } else if (msg.type === 'result') {
+      setStatus('done', 'Complete');
+      var ci = document.getElementById('call-indicator');
+      if (msg.reasoning) {
+        ci.className = 'call-indicator reasoning';
+        document.getElementById('call-badge-text').textContent = '1+1 inference';
+        document.getElementById('call-desc').textContent = '1 call for DAG planning + 1 for reasoning on real data';
+      } else {
+        ci.className = 'call-indicator';
+        document.getElementById('call-badge-text').textContent = 'Single inference';
+        document.getElementById('call-desc').textContent = '1 LLM call — full DAG planned and executed locally';
+      }
+      var inT = msg.total_input_tokens || 0;
+      var outT = msg.total_output_tokens || 0;
+      if (inT || outT) {
+        document.getElementById('call-tokens').textContent = inT + ' in + ' + outT + ' out = ' + (inT + outT) + ' tokens';
+      }
+      document.getElementById('m-time').textContent = msg.total_duration_ms + 'ms';
+      document.getElementById('m-memory').textContent = msg.from_memory ? 'hit' : 'miss';
+      document.getElementById('m-steps').textContent = msg.steps_count;
+      if (msg.reasoning) {
+        document.getElementById('reasoning-result').style.display = 'block';
+        document.getElementById('reasoning-text').textContent = msg.reasoning;
+      }
+      if (msg.final_result && !msg.reasoning) {
+        document.getElementById('final-result').style.display = 'block';
+        document.getElementById('final-result-text').textContent = msg.final_result;
+      }
+      if (msg.raw_llm_output) {
+        document.getElementById('raw-output').style.display = 'block';
+        try {
+          var parsed = JSON.parse(msg.raw_llm_output);
+          document.getElementById('raw-output-text').textContent = JSON.stringify(parsed, null, 2);
+        } catch(ex) {
+          document.getElementById('raw-output-text').textContent = msg.raw_llm_output;
+        }
+      }
+      document.getElementById('btn-run').disabled = false;
+    } else if (msg.type === 'error') {
+      setStatus('error', msg.message);
+      document.getElementById('btn-run').disabled = false;
+    }
+  };
+
+  ws.onerror = function() {
+    setStatus('error', 'WebSocket error');
+    document.getElementById('btn-run').disabled = false;
+  };
+
+  ws.onclose = function(e) {
+    if (e.code === 1000 || e.code === 1001) return;
+    var dotClass = document.getElementById('status-dot').className;
+    if (dotClass.indexOf('done') === -1 && dotClass.indexOf('error') === -1) {
+      setStatus('idle', 'Disconnected');
+    }
+    document.getElementById('btn-run').disabled = false;
+  };
+}
+
+function buildMemLayers(steps) {
+  if (!steps || !steps.length) return [];
+  var placed = {};
+  var layers = [];
+  var remaining = steps.slice();
+  var maxIter = 20;
+  while (remaining.length > 0 && maxIter-- > 0) {
+    var layer = [];
+    var next = [];
+    remaining.forEach(function(s) {
+      var deps = s.depends_on || [];
+      var ready = deps.every(function(d) { return placed[d]; });
+      if (ready) { layer.push(s); placed[s.id] = true; }
+      else next.push(s);
+    });
+    if (layer.length === 0) {
+      layer = next; next = [];
+      layer.forEach(function(s) { placed[s.id] = true; });
+    }
+    layers.push(layer);
+    remaining = next;
+  }
+  return layers;
+}
+
+function loadMemory() {
+  fetch('/api/memory').then(function(r) { return r.json(); }).then(function(data) {
+    var list = document.getElementById('memory-list');
+    list.innerHTML = '<div class="memory-list-title">Stored DAGs (' + data.records.length + ')</div>';
+    if (!data.records.length) {
+      list.innerHTML += '<div style="font-size:12px;color:var(--text-dim);padding:12px">No records yet. Run a prompt first.</div>';
+      return;
+    }
+    data.records.forEach(function(rec) {
+      var item = document.createElement('div');
+      item.className = 'mem-item';
+      item.innerHTML =
+        '<div class="mem-prompt">' + escapeHtml(rec.prompt) + '</div>' +
+        '<div class="mem-meta">Score: <span>' + rec.avg_score + '</span> | Used: <span>' + rec.times_used + 'x</span> | Steps: <span>' + rec.steps.length + '</span></div>';
+      item.onclick = function() {
+        document.querySelectorAll('.mem-item').forEach(function(m) { m.classList.remove('active'); });
+        item.classList.add('active');
+        loadMemoryDetail(rec.logic_id);
+      };
+      list.appendChild(item);
+    });
+  });
+}
+
+function loadMemoryDetail(logicId) {
+  fetch('/api/memory/' + logicId).then(function(r) { return r.json(); }).then(function(rec) {
+    var detail = document.getElementById('memory-detail');
+
+    var html = '<div class="mem-detail-header"><h3>' + escapeHtml(rec.prompt) + '</h3>' +
+      '<p>Used ' + rec.times_used + ' times | Avg score: ' + rec.avg_score + '</p></div>';
+
+    // SECTION 1 - DAG Canvas
+    html += '<div class="mem-dag">';
+    html += '<div class="mem-section-title">DAG Structure</div>';
+    html += '<canvas id="dag-canvas" height="300"></canvas>';
+    html += '</div>';
+
+    // SECTION 2 - Step Details
+    html += '<div class="mem-section-title" style="margin-top:8px">Step Details</div>';
+    html += '<div class="mem-steps">';
+    rec.steps.forEach(function(s) {
+      var scoreClass = s.score >= 7 ? 'good' : s.score >= 4 ? 'mid' : 'bad';
+      var statusClass = s.deprecated ? 'dep' : 'act';
+      html += '<div class="mem-step">' +
+        '<div class="mem-step-id">' + escapeHtml(s.id) + '</div>' +
+        '<div class="mem-step-tool">' + escapeHtml(s.tool) + '</div>' +
+        '<div class="mem-step-score ' + scoreClass + '">' + s.score + '</div>' +
+        '<div class="mem-step-status ' + statusClass + '">' + (s.deprecated ? 'DEPRECATED' : 'active') + '</div>';
+      if (s.notes && s.notes.length) {
+        html += '<div class="mem-step-notes">' + s.notes.map(escapeHtml).join('<br>') + '</div>';
+      }
+      html += '</div>';
+    });
+    html += '</div>';
+
+    // SECTION 3 - Score Evolution
+    html += '<div class="mem-timeline"><div class="mem-section-title">Score Evolution</div><div class="tl-chart">';
+    rec.steps.forEach(function(s) {
+      var scoreClass = s.score >= 7 ? 'good' : s.score >= 4 ? 'mid' : 'bad';
+      var pct = Math.min(s.score * 10, 100);
+      html += '<div class="tl-bar-row">' +
+        '<div class="tl-bar-label">' + escapeHtml(s.tool) + '</div>' +
+        '<div class="tl-bar-track"><div class="tl-bar-fill ' + scoreClass + '" style="width:' + pct + '%"></div></div>' +
+        '<div class="tl-bar-score ' + scoreClass + '">' + s.score + '</div>' +
+        '<div class="tl-bar-meta">' + s.executions + ' runs' + (s.deprecated ? '<span class="tl-bar-dep"> DEP</span>' : '') + '</div>' +
+        '</div>';
+    });
+    html += '</div></div>';
+
+    detail.innerHTML = html;
+    setTimeout(function() { drawDAGCanvas(rec.steps); }, 50);
+  });
+}
+
+function drawDAGCanvas(steps) {
+  var canvas = document.getElementById('dag-canvas');
+  if (!canvas) return;
+  var ctx = canvas.getContext('2d');
+  var dpr = window.devicePixelRatio || 1;
+
+  var layers = buildMemLayers(steps);
+  if (!layers.length) return;
+
+  var nodeW = 130, nodeH = 50, gapX = 24, gapY = 60, padX = 40, padY = 30;
+  var maxPerLayer = Math.max.apply(null, layers.map(function(l){return l.length}));
+  var totalW = Math.max(maxPerLayer * (nodeW + gapX) - gapX + padX * 2, 300);
+  var totalH = layers.length * (nodeH + gapY) - gapY + padY * 2;
+
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
+  canvas.style.width = totalW + 'px';
+  canvas.style.height = totalH + 'px';
+  ctx.scale(dpr, dpr);
+
+  var positions = {};
+  layers.forEach(function(layer, li) {
+    var layerW = layer.length * (nodeW + gapX) - gapX;
+    var startX = (totalW - layerW) / 2;
+    var y = padY + li * (nodeH + gapY);
+    layer.forEach(function(s, si) {
+      positions[s.id] = {x: startX + si * (nodeW + gapX), y: y};
+    });
+  });
+
+  // Draw connections
+  ctx.lineWidth = 1.5;
+  steps.forEach(function(s) {
+    var deps = s.depends_on || [];
+    var to = positions[s.id];
+    if (!to) return;
+    deps.forEach(function(depId) {
+      var from = positions[depId];
+      if (!from) return;
+      ctx.strokeStyle = s.score >= 7 ? '#3a5c36' : s.score >= 4 ? '#5c5336' : '#5c3636';
+      ctx.beginPath();
+      ctx.moveTo(from.x + nodeW/2, from.y + nodeH);
+      ctx.lineTo(to.x + nodeW/2, to.y);
+      ctx.stroke();
+    });
+  });
+
+  // Draw nodes
+  steps.forEach(function(s) {
+    var p = positions[s.id];
+    if (!p) return;
+    var borderColor = s.score >= 7 ? '#3a5c36' : s.score >= 4 ? '#5c5336' : '#5c3636';
+    var textColor = s.score >= 7 ? '#b8f5b0' : s.score >= 4 ? '#f5e6b0' : '#e88';
+    ctx.globalAlpha = s.deprecated ? 0.3 : 1;
+
+    ctx.fillStyle = '#212121';
+    ctx.beginPath();
+    ctx.roundRect(p.x, p.y, nodeW, nodeH, 6);
+    ctx.fill();
+
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(p.x, p.y, nodeW, nodeH, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = s.deprecated ? '#4a4a4a' : '#808080';
+    ctx.font = '11px DM Mono, monospace';
+    ctx.textAlign = 'center';
+    var name = s.tool.length > 14 ? s.tool.substring(0, 12) + '..' : s.tool;
+    ctx.fillText(name, p.x + nodeW/2, p.y + 22);
+
+    ctx.fillStyle = textColor;
+    ctx.font = '10px DM Mono, monospace';
+    ctx.fillText(s.score.toFixed(1), p.x + nodeW/2, p.y + 38);
+
+    if (s.deprecated) {
+      ctx.fillStyle = '#e88';
+      ctx.font = '9px DM Mono, monospace';
+      ctx.fillText('DEP', p.x + nodeW/2, p.y + nodeH - 4);
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+
+function escapeHtml(s) {
+  var d = document.createElement('div');
+  d.textContent = String(s);
+  return d.innerHTML;
+}
+</script>
+</body>
+</html>
