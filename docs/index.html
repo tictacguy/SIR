@@ -273,7 +273,11 @@ footer{border-top:1px solid var(--border);padding:40px 0}
   .bench-chart-block{grid-template-columns:1fr}
   .bench-summary{grid-template-columns:repeat(2,1fr)}
   .providers-grid{grid-template-columns:1fr}
-  .values-sec,.benchmark-sec,.flow-sec,.features-sec,.modes-sec,.providers-sec,.qs-sec{padding:60px 0;width:100%}
+  .values-sec,.benchmark-sec,.flow-sec,.features-sec,.modes-sec,.providers-sec,.qs-sec,.compare-sec{padding:60px 0;width:100%}
+  .compare-card{padding:16px}
+  .compare-dag-row{flex-wrap:wrap}
+  .compare-dag-node{font-size:10px;padding:4px 8px}
+  .compare-step{font-size:11px;word-break:break-word}
   .tl-step{grid-template-columns:40px 1fr;gap:16px}
   .tl-num{width:40px;height:40px;font-size:11px}
   .timeline::before{left:20px}
@@ -303,6 +307,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
   .modes-grid{gap:12px}
   .nav-brand-logo{width:60px;height:60px}
   .sec-title{font-size:22px}
+  .compare-dag-node{font-size:9px;padding:3px 6px}
   .sec-sub{font-size:13px}
 }
 </style>
@@ -324,7 +329,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <a href="#quickstart">Quick start</a>
     </div>
     <div class="nav-actions">
-      <a href="https://github.com/tictacguy/SIR" class="btn-ghost">GitHub ↗</a>
+      <a href="https://github.com/tictacguy/SIR-Agent" class="btn-ghost">GitHub ↗</a>
       <a href="https://pypi.org/project/sir-agent/" class="btn-solid">pip install</a>
     </div>
   </div>
@@ -340,7 +345,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
       pip install sir-agent
     </a>
-    <a href="https://github.com/tictacguy/SIR" class="btn-hero-secondary">View on GitHub →</a>
+    <a href="https://github.com/tictacguy/SIR-Agent" class="btn-hero-secondary">View on GitHub →</a>
   </div>
   <div class="hero-stats">
     <div>
@@ -436,7 +441,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <div class="compare-card compare-card-sir">
         <div class="compare-header">
           <div class="compare-badge compare-badge-sir">SIR</div>
-          <span class="compare-calls">1 LLM call</span>
+          <span class="compare-calls">1 or 1+1 LLM calls</span>
         </div>
         <div class="compare-flow">
           <div class="compare-step compare-step-sir">Full DAG in one shot:</div>
@@ -451,9 +456,13 @@ footer{border-top:1px solid var(--border);padding:40px 0}
               <div class="compare-dag-node compare-dag-cond">if rain &rarr; umbrella</div>
               <div class="compare-dag-node compare-dag-cond">else &rarr; sunglasses</div>
             </div>
+            <div class="compare-dag-arrow">&darr; if reasoning needed</div>
+            <div class="compare-dag-row">
+              <div class="compare-dag-node compare-dag-cond">LLM reasons on real data</div>
+            </div>
           </div>
         </div>
-        <div class="compare-verdict compare-verdict-sir">One call. Three tasks in parallel. Conditional branch -- only the right path runs. Zero waste.</div>
+        <div class="compare-verdict compare-verdict-sir">One call for planning. Parallel execution. Conditional branches. Optional reasoning on real data in the same session.</div>
       </div>
 
     </div>
@@ -466,7 +475,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
     <div class="sec-header">
       <div class="sec-label">Internals</div>
       <h2 class="sec-title">From prompt to <em>result</em></h2>
-      <p class="sec-sub">Seven stages, one inference call.</p>
+      <p class="sec-sub">Eight stages, one or two inference calls.</p>
     </div>
     <div class="timeline" id="timeline">
       <div class="tl-step" data-delay="0">
@@ -501,9 +510,9 @@ footer{border-top:1px solid var(--border);padding:40px 0}
         <div class="tl-body">
           <h4>Graph optimization</h4>
           <div class="tl-passes">
+            <span class="tl-pass">Dependency inference</span>
             <span class="tl-pass">Dead-step elimination</span>
             <span class="tl-pass">Duplicate merge</span>
-            <span class="tl-pass">Dependency relaxation</span>
           </div>
         </div>
       </div>
@@ -523,13 +532,21 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <div class="tl-step" data-delay="400">
         <div class="tl-num">06</div>
         <div class="tl-body">
+          <h4>Reasoning pass (if needed)</h4>
+          <p>When the task requires understanding or synthesis, tool results are injected back into the same conversation. The LLM produces a final reasoned answer. Skipped for pure data pipelines.</p>
+          <div class="tl-tag">1+1 calls only when needed</div>
+        </div>
+      </div>
+      <div class="tl-step" data-delay="480">
+        <div class="tl-num">07</div>
+        <div class="tl-body">
           <h4>Score and persist</h4>
-          <p>Each step scored 0–10. Plans evolve across runs. Low-scoring steps get deprecated automatically.</p>
+          <p>Each step scored 0-10. Plans evolve across runs. Low-scoring steps get deprecated automatically.</p>
           <div class="tl-tag">Stored in dags.bin</div>
         </div>
       </div>
-      <div class="tl-step tl-result" data-delay="480">
-        <div class="tl-num">07</div>
+      <div class="tl-step tl-result" data-delay="560">
+        <div class="tl-num">08</div>
         <div class="tl-body">
           <h4>Result</h4>
           <div class="tl-code" style="color:var(--green)">"Ultime notizie sull'IA: progressi nei modelli di ragionamento..."</div>
@@ -658,16 +675,16 @@ footer{border-top:1px solid var(--border);padding:40px 0}
         <p>After the LLM emits the DAG, three compiler passes run automatically before any tool executes.</p>
         <div class="hood-passes">
           <div class="hood-pass">
+            <div class="hood-pass-name">Dependency inference</div>
+            <div class="hood-pass-desc">Adds missing dependencies by analyzing $sN references in step arguments.</div>
+          </div>
+          <div class="hood-pass">
             <div class="hood-pass-name">Dead-step elimination</div>
             <div class="hood-pass-desc">Removes steps whose output is never referenced by any downstream step.</div>
           </div>
           <div class="hood-pass">
             <div class="hood-pass-name">Duplicate merge</div>
             <div class="hood-pass-desc">Detects steps calling the same tool with identical args and merges them into one.</div>
-          </div>
-          <div class="hood-pass">
-            <div class="hood-pass-name">Dependency relaxation</div>
-            <div class="hood-pass-desc">Strips unnecessary edges so independent steps can run in parallel.</div>
           </div>
         </div>
       </div>
@@ -694,6 +711,12 @@ footer{border-top:1px solid var(--border);padding:40px 0}
             <div><strong>Run N</strong> -- Converges to the optimal action graph for this task class.</div>
           </div>
         </div>
+      </div>
+
+      <div class="hood-card">
+        <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
+        <h4>Reasoning Pass</h4>
+        <p>When a task requires understanding or synthesis, SIR activates a <strong>reasoning pass</strong> after tool execution. Tool results are injected back into the same conversation and the LLM produces a final reasoned answer. The LLM signals this during planning via the <code>nr</code> flag. A lightweight <strong>heuristic fallback</strong> ensures smaller local models (7B-14B) that may not set the flag still trigger reasoning when the prompt requires it. Pure data pipelines stay at <strong>1 LLM call</strong>.</p>
       </div>
 
       <div class="hood-card">
@@ -906,10 +929,10 @@ result = sir.<span class="fn">run</span>(
     <div class="footer-inner">
       <div class="footer-links">
         <a href="https://pypi.org/project/sir-agent/">PyPI</a>
-        <a href="https://github.com/tictacguy/SIR">GitHub</a>
+        <a href="https://github.com/tictacguy/SIR-Agent">GitHub</a>
       </div>
       <div class="footer-center">Built by <a href="https://www.linkedin.com/in/tommaso-bredariol-b26a9b27a/" target="_blank" class="footer-author">Tommaso G. Bredariol</a></div>
-      <div class="footer-left">AGPL-3.0 · <a href="https://github.com/tictacguy/SIR/blob/main/LICENSE" style="color:var(--text-dim);text-decoration:none">License</a></div>
+      <div class="footer-left">AGPL-3.0 · <a href="https://github.com/tictacguy/SIR-Agent/blob/main/LICENSE" style="color:var(--text-dim);text-decoration:none">License</a></div>
     </div>
   </div>
 </footer>
