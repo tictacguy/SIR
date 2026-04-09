@@ -18,7 +18,7 @@
 
 SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching, speculative execution, and DAG branching.
 
-Visit the [SIR website](https://tictacguy.github.io/SIR/) for a clear and easy introduction.
+🌐 Visit the [SIR website](https://tictacguy.github.io/SIR/) for a clear and easy introduction.
 
 ## Table of Contents
 
