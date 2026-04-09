@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://tictacguy.github.io/SIR/"
+Homepage = "https://tictacguy.github.io/SIR-Agent/"
 Repository = "https://github.com/tictacguy/SIR-Agent"
 Issues = "https://github.com/tictacguy/SIR-Agent/issues"
 
