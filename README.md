@@ -438,7 +438,7 @@ PERPLEXITY_API_KEY=pplx-...
 MISTRAL_API_KEY=...
 ```
 
-You can also enter API keys directly in the dashboard. The chat provider and embedding provider can be configured independently -- for example, use Bedrock for chat and OpenAI for embeddings.
+The chat provider and embedding provider can be configured independently -- for example, use Bedrock for chat and OpenAI for embeddings.
 
 ### Tools File
 
