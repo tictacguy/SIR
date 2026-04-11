@@ -202,6 +202,46 @@ def clear(memory: str):
     console.print("[green]Memory cleared.[/green]")
 
 
+@cli.command(name="compile")
+@click.argument("prompt")
+@click.option("--tools", "-t", required=True, help="Path to Python file with @tool functions")
+@click.option("--output", "-o", default="compiled.sirx", help="Output .sirx file path")
+@click.option("--model", "-m", default="qwen2.5:14b", help="LLM model name")
+@click.option("--provider", "-p", default="ollama", type=click.Choice(["ollama", "openai"]))
+@click.option("--api-key", envvar="OPENAI_API_KEY", default=None)
+def compile_cmd(prompt: str, tools: str, output: str, model: str, provider: str, api_key: str | None):
+    """Compile a prompt into a reusable .sirx DAG (one LLM call, then never again)."""
+    tool_list = _load_tools_from_module(tools)
+    if not tool_list:
+        console.print("[red]No @tool functions found.[/red]")
+        raise SystemExit(1)
+
+    llm_provider = _make_provider(provider, model, api_key)
+    sir = SIR(provider=llm_provider, enable_memory=False)
+
+    with console.status("[cyan]Compiling DAG...[/cyan]", spinner="dots"):
+        compiled = asyncio.run(sir.compile(prompt, tool_list, path=output))
+
+    console.print(f"[green]Compiled[/green] → {output}  ({len(compiled.graph.steps)} steps, hash={compiled.source_hash})")
+
+
+@cli.command(name="run-compiled")
+@click.argument("sirx_path")
+@click.option("--tools", "-t", required=True, help="Path to Python file with @tool functions")
+def run_compiled_cmd(sirx_path: str, tools: str):
+    """Execute a pre-compiled .sirx DAG — zero LLM calls."""
+    tool_list = _load_tools_from_module(tools)
+    if not tool_list:
+        console.print("[red]No @tool functions found.[/red]")
+        raise SystemExit(1)
+
+    with console.status("[cyan]Executing compiled DAG...[/cyan]", spinner="dots"):
+        result = asyncio.run(SIR.run_compiled(sirx_path, tool_list))
+
+    _print_result(result)
+    console.print("[dim]0 LLM calls — pure runtime execution[/dim]")
+
+
 @cli.command()
 @click.option("--host", default="127.0.0.1", help="Host to bind")
 @click.option("--port", default=7437, help="Port to bind")

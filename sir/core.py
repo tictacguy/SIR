@@ -8,10 +8,12 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator
 
+from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
 from sir.graph import GraphValidationError, parse_graph, validate_graph
+from sir.healing import compile_heal_prompt, merge_healed_results
 from sir.memory.store import Memory
-from sir.models import GraphResult, StepResult, StepStatus
+from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
 from sir.prompt import compile_prompt
 from sir.providers.llm import LLMProvider, OllamaProvider
@@ -37,6 +39,7 @@ class SIR:
         enable_optimizer: bool = True,
         enable_speculation: bool = True,
         enable_reasoning: bool = True,
+        enable_healing: bool = True,
         tool_mode: str = "adaptive",
         deprecation_threshold: float = 3.0,
         similarity_threshold: float = 0.78,
@@ -51,6 +54,7 @@ class SIR:
         self.enable_optimizer = enable_optimizer
         self.enable_speculation = enable_speculation
         self.enable_reasoning = enable_reasoning
+        self.enable_healing = enable_healing
         self.tool_mode = tool_mode
         self.max_tokens = max_tokens
         self.llm_retries = llm_retries
@@ -108,7 +112,11 @@ class SIR:
         result.from_memory = prior is not None
         result.optimizations_applied = optimizations
 
-        # 6. Reasoning pass — LLM decides via nr, with heuristic fallback
+        # 6. Self-healing — repair failed branches
+        if self.enable_healing:
+            result = await self._heal(result, graph, tools, **kwargs)
+
+        # 7. Reasoning pass — LLM decides via nr, with heuristic fallback
         should_reason = graph.needs_reasoning
         if not should_reason and self.enable_reasoning and result.steps:
             should_reason = self._heuristic_needs_reasoning(prompt)
@@ -119,7 +127,7 @@ class SIR:
                 result.reasoning = reasoning
                 result.final_result = reasoning
 
-        # 7. Memory
+        # 8. Memory
         if self.memory:
             if prior and graph.prior_scores:
                 self.memory.update_scores(prior.logic_id, graph.prior_scores, result)
@@ -277,6 +285,144 @@ class SIR:
         except Exception as exc:
             logger.warning("Reasoning pass failed: %s", exc)
             return None
+
+    # ── Self-healing ────────────────────────────────────────────────
+
+    async def _heal(
+        self,
+        result: GraphResult,
+        graph: ActionGraph,
+        tools: list[ToolSpec],
+        **kwargs: Any,
+    ) -> GraphResult:
+        """Attempt to repair failed branches with a single targeted LLM call."""
+        failed = [sr for sr in result.steps if sr.status == StepStatus.FAILED]
+        if not failed:
+            return result
+
+        heal_messages = compile_heal_prompt(tools, result, graph)
+        if not heal_messages:
+            return result
+
+        tool_map = {t.name: t for t in tools}
+        tool_names = set(tool_map.keys())
+
+        try:
+            logger.info("Self-healing: repairing %d failed step(s)", len(failed))
+            raw = await self.provider.generate(heal_messages, max_tokens=self.max_tokens)
+            heal_graph = parse_graph(raw)
+            validate_graph(heal_graph, tool_names)
+
+            # Inject already-succeeded results so the micro-DAG can reference them
+            heal_result = await execute_graph(
+                heal_graph, tool_map, result.prompt,
+                enable_speculation=False,
+            )
+
+            healed_ok = [sr for sr in heal_result.steps if sr.status == StepStatus.SUCCESS]
+            if healed_ok:
+                result.steps = merge_healed_results(result.steps, heal_result.steps)
+                result.healed = True
+                # Re-execute skipped downstream steps that now have their deps healed
+                result = await self._replay_skipped(result, graph, tool_map)
+                # Update final_result
+                succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
+                if graph.final_step and graph.final_step in succeeded:
+                    result.final_result = succeeded[graph.final_step]
+                logger.info("Self-healing: repaired %d step(s)", len(healed_ok))
+        except Exception as exc:
+            logger.warning("Self-healing failed: %s", exc)
+
+        return result
+
+    async def _replay_skipped(
+        self,
+        result: GraphResult,
+        graph: ActionGraph,
+        tool_map: dict[str, ToolSpec],
+    ) -> GraphResult:
+        """Re-execute steps that were skipped due to failed deps, now that deps are healed."""
+        from sir.graph import resolve_refs
+
+        succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
+        skipped_ids = {sr.step_id for sr in result.steps if sr.status == StepStatus.SKIPPED}
+        step_map = {s.id: s for s in graph.steps}
+
+        changed = True
+        while changed:
+            changed = False
+            for sid in list(skipped_ids):
+                step = step_map.get(sid)
+                if not step:
+                    continue
+                # Check if all deps are now satisfied
+                if all(d in succeeded for d in step.depends_on):
+                    tool_fn = tool_map.get(step.tool)
+                    if not tool_fn:
+                        continue
+                    resolved = resolve_refs(step.args, succeeded)
+                    try:
+                        res = await tool_fn(**resolved)
+                        new_sr = StepResult(
+                            step_id=sid, tool=step.tool, args=resolved,
+                            status=StepStatus.SUCCESS, result=res, healed=True,
+                        )
+                        # Replace the skipped entry
+                        result.steps = [
+                            new_sr if sr.step_id == sid else sr
+                            for sr in result.steps
+                        ]
+                        succeeded[sid] = res
+                        skipped_ids.discard(sid)
+                        changed = True
+                    except Exception as exc:
+                        logger.warning("Replay of %s failed: %s", sid, exc)
+
+        return result
+
+    # ── Compile-Once, Run-Anywhere ────────────────────────────────
+
+    async def compile(self, prompt: str, tools: list[ToolSpec], path: str | Path = "compiled.sirx", **kwargs: Any) -> CompiledDAG:
+        """Plan + optimise a DAG, then compile it to a binary .sirx file.
+
+        The resulting file can be executed with ``run_compiled`` without
+        any LLM call — zero inference latency, zero token cost.
+        """
+        tool_map = {t.name: t for t in tools}
+        tool_names = set(tool_map.keys())
+
+        prior = await self.memory.find(prompt) if self.memory else None
+        messages = compile_prompt(tools, prompt, prior_logic=prior, tool_mode=self.tool_mode)
+        kwargs.setdefault("max_tokens", self.max_tokens)
+        graph = await self._generate_graph(messages, tool_names, **kwargs)
+
+        if self.enable_optimizer:
+            graph, _ = optimize_graph(graph, tool_names)
+
+        compiled = compile_graph(graph, prompt, sorted(tool_names))
+        compiled.save(path)
+        logger.info("Compiled DAG saved to %s (%d steps)", path, len(graph.steps))
+        return compiled
+
+    @staticmethod
+    async def run_compiled(
+        path: str | Path,
+        tools: list[ToolSpec],
+        *,
+        enable_speculation: bool = True,
+    ) -> GraphResult:
+        """Execute a pre-compiled .sirx DAG — zero LLM calls."""
+        compiled = CompiledDAG.load(path)
+        tool_map = {t.name: t for t in tools}
+
+        missing = set(compiled.tool_names) - set(tool_map.keys())
+        if missing:
+            raise ValueError(f"Compiled DAG requires tools not provided: {missing}")
+
+        return await execute_graph(
+            compiled.graph, tool_map, compiled.prompt,
+            enable_speculation=enable_speculation,
+        )
 
     async def _generate_graph(self, messages, tool_names, **kwargs):
         last_err = None

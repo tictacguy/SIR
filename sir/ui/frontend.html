@@ -59,6 +59,10 @@ select.input-field{cursor:pointer;appearance:none}
 .call-indicator.reasoning{border-color:var(--yellow-dim)}
 .call-indicator.reasoning .call-badge{color:var(--yellow)}
 .call-indicator.reasoning .call-badge svg{stroke:var(--yellow)}
+.call-indicator.healed{border-color:#365c5c}
+.call-indicator.healed .call-badge{color:#b0f0f0}
+.call-indicator.healed .call-badge svg{stroke:#b0f0f0}
+.heal-badge{display:inline-block;font-size:9px;font-family:var(--mono);background:#365c5c;color:#b0f0f0;padding:1px 6px;border-radius:3px;margin-left:6px;vertical-align:middle}
 
 .status-bar{display:flex;align-items:center;gap:16px;padding:12px 16px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;font-size:12px;font-family:var(--mono)}
 .status-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
@@ -383,18 +387,33 @@ function runDAG() {
       document.getElementById('reasoning-result').style.display = 'block';
       document.getElementById('reasoning-text').textContent = msg.text;
     } else if (msg.type === 'step') {
-      setStatus('running', 'Executing: ' + msg.step_id);
+      var healTag = msg.healed ? ' [HEALED]' : '';
+      setStatus('running', 'Executing: ' + msg.step_id + healTag);
     } else if (msg.type === 'result') {
       setStatus('done', 'Complete');
       var ci = document.getElementById('call-indicator');
-      if (msg.reasoning) {
+      var calls = 1;
+      if (msg.healed) calls++;
+      if (msg.reasoning) calls++;
+      if (calls === 1) {
+        ci.className = 'call-indicator';
+        document.getElementById('call-badge-text').textContent = 'Single inference';
+        document.getElementById('call-desc').textContent = '1 LLM call — full DAG planned and executed locally';
+      } else if (calls === 2 && msg.healed && !msg.reasoning) {
+        ci.className = 'call-indicator healed';
+        document.getElementById('call-badge-text').textContent = '1+1 inference (healed)';
+        document.getElementById('call-desc').textContent = '1 call for DAG + 1 for self-healing repair';
+      } else if (calls === 2 && msg.reasoning && !msg.healed) {
         ci.className = 'call-indicator reasoning';
         document.getElementById('call-badge-text').textContent = '1+1 inference';
         document.getElementById('call-desc').textContent = '1 call for DAG planning + 1 for reasoning on real data';
       } else {
-        ci.className = 'call-indicator';
-        document.getElementById('call-badge-text').textContent = 'Single inference';
-        document.getElementById('call-desc').textContent = '1 LLM call — full DAG planned and executed locally';
+        ci.className = 'call-indicator healed';
+        document.getElementById('call-badge-text').textContent = '1+1+1 inference';
+        document.getElementById('call-desc').textContent = '1 DAG + 1 self-healing + 1 reasoning';
+      }
+      if (msg.healed_steps && msg.healed_steps.length) {
+        document.getElementById('call-desc').textContent += ' — healed: ' + msg.healed_steps.join(', ');
       }
       var inT = msg.total_input_tokens || 0;
       var outT = msg.total_output_tokens || 0;

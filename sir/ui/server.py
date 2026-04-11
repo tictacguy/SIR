@@ -257,6 +257,7 @@ async def ws_run(ws: WebSocket):
                 "error": first_item.error,
                 "duration_ms": round(first_item.duration_ms, 1),
                 "speculative": first_item.speculative,
+                "healed": first_item.healed,
             }
             all_steps.append(step_data)
             await ws.send_json(step_data)
@@ -275,6 +276,7 @@ async def ws_run(ws: WebSocket):
                         "error": item.error,
                         "duration_ms": round(item.duration_ms, 1),
                         "speculative": item.speculative,
+                        "healed": item.healed,
                     }
                     all_steps.append(step_data)
                     await ws.send_json(step_data)
@@ -282,6 +284,7 @@ async def ws_run(ws: WebSocket):
                     if item.reasoning:
                         await ws.send_json({"type": "reasoning", "text": item.reasoning})
                     n_steps = len(item.steps)
+                    healed_ids = [sr.step_id for sr in item.steps if sr.healed]
                     await ws.send_json({
                         "type": "result",
                         "final_result": str(item.final_result) if item.final_result else None,
@@ -293,6 +296,8 @@ async def ws_run(ws: WebSocket):
                         "steps_count": n_steps,
                         "total_input_tokens": provider.total_input_tokens,
                         "total_output_tokens": provider.total_output_tokens,
+                        "healed": item.healed,
+                        "healed_steps": healed_ids,
                     })
                     await ws.close(1000)
 

@@ -407,6 +407,13 @@ Opens at `http://127.0.0.1:7437`. Features:
 - **Evolution explorer** -- browse all stored DAGs with an interactive canvas visualization. Inspect step scores, execution counts, deprecated steps, and score evolution over time.
 - **Raw LLM output** -- view the exact JSON the LLM produced for debugging.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR-Agent/main/docs/static/playground.png" alt="SIR DAG Example" width="100%">
+</p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tictacguy/SIR-Agent/main/docs/static/evolution.png" alt="SIR DAG Example" width="100%">
+</p>
+
 ### Environment Variables
 
 The dashboard reads credentials from a `.env` file in the working directory. Supported variables:
@@ -479,13 +486,13 @@ The following features are under active development.
 
 Multiple SIR instances collaborating on a single distributed DAG. Steps can be delegated to specialized agents, with results flowing back into the parent graph. Multi-agent orchestration in a single-shot planning cycle.
 
-### Self-Healing DAGs
+### ~~Self-Healing DAGs~~ ✅
 
-When a step fails, SIR generates a targeted micro-DAG in one additional LLM call to repair only the broken branch -- without re-executing the entire graph. A natural extension of evolutionary memory applied to runtime fault recovery.
+~~When a step fails, SIR generates a targeted micro-DAG in one additional LLM call to repair only the broken branch -- without re-executing the entire graph. A natural extension of evolutionary memory applied to runtime fault recovery.~~
 
-### Compile-Once, Run-Anywhere DAG Caching
+### ~~Compile-Once, Run-Anywhere DAG Caching~~ ✅
 
-Optimized DAGs are compiled into a binary executable format that no longer requires the LLM. For recurring tasks, SIR becomes a pure runtime with zero inference latency and zero token cost.
+~~Optimized DAGs are compiled into a binary executable format that no longer requires the LLM. For recurring tasks, SIR becomes a pure runtime with zero inference latency and zero token cost.~~
 
 ## License
 

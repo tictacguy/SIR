@@ -65,6 +65,7 @@ class StepResult(BaseModel):
     error: str | None = None
     duration_ms: float = 0.0
     speculative: bool = False  # True if this was a speculative execution
+    healed: bool = False  # True if this step was repaired by self-healing
 
 
 class GraphResult(BaseModel):
@@ -75,6 +76,7 @@ class GraphResult(BaseModel):
     total_duration_ms: float = 0.0
     from_memory: bool = False
     optimizations_applied: list[str] = Field(default_factory=list)
+    healed: bool = False  # True if self-healing was triggered
 
 
 # ── Memory / evolutionary models ────────────────────────────────────
