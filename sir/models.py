@@ -77,6 +77,7 @@ class GraphResult(BaseModel):
     from_memory: bool = False
     optimizations_applied: list[str] = Field(default_factory=list)
     healed: bool = False  # True if self-healing was triggered
+    federated: bool = False  # True if executed via Federation
 
 
 # ── Memory / evolutionary models ────────────────────────────────────

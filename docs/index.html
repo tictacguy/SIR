@@ -627,7 +627,7 @@ footer{border-top:1px solid var(--border);padding:40px 0}
         <div class="bench-chart-text">
           <h4>Overview: SIR vs ReAct vs Plan&Execute</h4>
           <p>
-            Tested across <strong>5 complexity levels</strong> (L1: 2 tools through L5: 11 parallel steps) using the <strong>same LLM on AWS Bedrock</strong>.<br><br>
+            Tested across <strong>5 complexity levels</strong> (L1: 2 tools through L5: 11 parallel steps) using the <strong>same LLM</strong>.<br><br>
             <strong>ReAct</strong> issues one LLM call per step in a loop.<br>
             <strong>Plan&Execute</strong> generates a plan first, then calls the LLM again after each tool execution to summarize.<br>
             <strong>SIR</strong> produces the full DAG in a single call and executes it locally with parallelism.
