@@ -67,9 +67,56 @@ def _expand_aliases(data: dict) -> dict:
 
 # ── Robust JSON extraction ──────────────────────────────────────────
 
+_GRAPH_KEYS = ("s", "steps")
+
+
+def _iter_json_objects(text: str):
+    """Yield every top-level ``{...}`` block that parses as a JSON object, in order.
+
+    Braces inside JSON strings are ignored, so a value such as ``"a}b"`` does not
+    end the block early.
+    """
+    depth, start, in_string, escaped = 0, None, False, False
+    for i, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"' and depth > 0:
+            in_string = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0 and start is not None:
+                try:
+                    obj = json.loads(text[start:i + 1])
+                except json.JSONDecodeError:
+                    obj = None
+                if isinstance(obj, dict):
+                    yield obj
+                start = None
+
+
 def _extract_json_object(raw: str) -> dict:
-    """Extract the first valid JSON object from raw text, tolerating noise."""
-    text = raw.strip()
+    """Extract the action graph from raw model output, tolerating surrounding text.
+
+    Reasoning models often write their thoughts first, sometimes quoting pieces of
+    the plan as JSON, and end the reasoning with ``</think>``. Everything up to the
+    last ``</think>`` is dropped. Among the remaining JSON objects, the last one that
+    looks like a graph (has ``s`` or ``steps``) wins; if none does, the first valid
+    object is returned as before.
+    """
+    text = raw
+    if "</think>" in text:
+        text = text.rsplit("</think>", 1)[1]
+    text = text.strip()
     # Strip markdown fences
     text = re.sub(r"^```(?:json)?\s*", "", text)
     text = re.sub(r"\s*```\s*$", "", text)
@@ -82,22 +129,12 @@ def _extract_json_object(raw: str) -> dict:
     except json.JSONDecodeError:
         pass
 
-    # Find first balanced { ... } block
-    depth = 0
-    start = None
-    for i, ch in enumerate(text):
-        if ch == "{":
-            if depth == 0:
-                start = i
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0 and start is not None:
-                try:
-                    return json.loads(text[start:i + 1])
-                except json.JSONDecodeError:
-                    start = None
-
+    objects = list(_iter_json_objects(text))
+    graphs = [o for o in objects if any(k in o for k in _GRAPH_KEYS)]
+    if graphs:
+        return graphs[-1]
+    if objects:
+        return objects[0]
     raise GraphValidationError(f"No valid JSON object found in LLM output ({len(raw)} chars)")
 
 
