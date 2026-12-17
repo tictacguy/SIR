@@ -96,3 +96,73 @@ def test_summary_table():
     assert "| a | 4 | 50% |" in out
     lo, hi = wilson(2, 4)
     assert 0 < lo < 0.5 < hi < 1
+
+
+# ── runner: resume, server errors, pausing ─────────────────────────
+
+class _ScriptedSirProvider(FakeProvider):
+    """Answers every SIR planning call with the same one-step graph."""
+
+    def __init__(self, fail_first: int = 0):
+        super().__init__()
+        self.fail_first = fail_first
+
+    async def generate(self, messages, **kwargs):
+        self.calls.append(list(messages))
+        if self.fail_first:
+            self.fail_first -= 1
+            raise TimeoutError("timed out")
+        return json.dumps({"s": [{"id": "s1", "t": "get_weather", "a": {"city": "Lisbon"}}], "fs": "s1"})
+
+
+def _run_main(monkeypatch, tmp_path, provider, extra=()):
+    import asyncio
+
+    from evals import run
+
+    monkeypatch.setattr(run, "make_provider", lambda *a, **k: provider)
+    monkeypatch.setattr(run, "TASKS", [TASK["single-1"]])
+    out = tmp_path / "r.jsonl"
+    asyncio.run(run.main(["--provider", "ollama", "--model", "x", "--agents", "sir-no-reasoning",
+                          "--seeds", "2", "--out", str(out), *extra]))
+    return out
+
+
+def test_runner_resumes_without_duplicates(monkeypatch, tmp_path):
+    p = _ScriptedSirProvider()
+    out = _run_main(monkeypatch, tmp_path, p)
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 4 and all(r["success"] for r in rows)  # 2 seeds x 2 phases
+    calls = len(p.calls)
+    _run_main(monkeypatch, tmp_path, p)
+    assert len(out.read_text().splitlines()) == 4
+    assert len(p.calls) == calls  # nothing re-run
+
+
+def test_runner_skips_server_errors(monkeypatch, tmp_path):
+    p = _ScriptedSirProvider(fail_first=100)  # every call times out
+    out = _run_main(monkeypatch, tmp_path, p, extra=["--seeds", "1"])
+    assert out.read_text() == ""  # not recorded, will be retried on the next start
+
+
+def test_runner_waits_for_pause_file_and_power(monkeypatch, tmp_path):
+    import asyncio
+    import types
+
+    from evals import run
+
+    pause = tmp_path / "r.jsonl.pause"
+    pause.touch()
+    states = iter([False, True])
+    monkeypatch.setattr(run, "on_ac_power", lambda: next(states, True))
+    sleeps = []
+
+    async def fake_sleep(s):
+        sleeps.append(s)
+        pause.unlink(missing_ok=True)
+
+    monkeypatch.setattr(run.asyncio, "sleep", fake_sleep)
+    args = types.SimpleNamespace(require_ac=True, pause_file=pause)
+    asyncio.run(run.wait_until_allowed(args))
+    assert sleeps  # it waited at least once
+    assert not pause.exists()

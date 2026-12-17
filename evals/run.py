@@ -9,6 +9,12 @@ Each seed runs every task twice: ``first`` with the original prompt, then
 per seed, so ``repeat`` measures what the evolutionary memory buys.
 
 Only local models (Ollama) are supported, so a run never costs money.
+
+Long runs can be stopped and restarted with the same arguments: finished runs
+are read back from ``--out`` and skipped. The runner also waits while the Mac is
+on battery (``--require-ac``) or while a file ``<out>.pause`` exists. Runs that
+fail because of the LLM server (timeouts, connection errors) are not recorded,
+so they are retried on the next start instead of counting as agent failures.
 """
 
 from __future__ import annotations
@@ -17,7 +23,7 @@ import argparse
 import asyncio
 import os
 import sys
-import tempfile
+import shutil
 import time
 from pathlib import Path
 
@@ -77,7 +83,47 @@ def _metadata(args) -> dict:
             "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
 
 
+INFRA_ERRORS = ("TimeoutException", "ReadTimeout", "ConnectError", "ConnectTimeout",
+                "RemoteProtocolError", "ResponseError", "timed out")
+
+
+def is_infra_error(error: str | None) -> bool:
+    return bool(error) and any(marker in error for marker in INFRA_ERRORS)
+
+
+def on_ac_power() -> bool:
+    try:
+        out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return True  # not a Mac, or pmset unavailable
+    return "AC Power" in out
+
+
+async def wait_until_allowed(args) -> None:
+    announced = False
+    while (args.require_ac and not on_ac_power()) or args.pause_file.exists():
+        if not announced:
+            reason = "pause file present" if args.pause_file.exists() else "on battery"
+            print(f"Paused ({reason}), checking again every 60 s.", file=sys.stderr, flush=True)
+            announced = True
+        await asyncio.sleep(60)
+    if announced:
+        print("Resuming.", file=sys.stderr, flush=True)
+
+
+def done_keys(path: Path) -> set:
+    if not path.exists():
+        return set()
+    keys = set()
+    for line in path.read_text().splitlines():
+        if line.strip():
+            r = json.loads(line)
+            keys.add((r["task"], r["agent"], r["seed"], r["phase"]))
+    return keys
+
+
 async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunRecord:
+    load1 = os.getloadavg()[0]
     world = World(seed=seed, fault_rate=args.fault_rate, latency=args.latency)
     provider = CountingProvider(inner)
     prompt = task.prompt if phase == "first" else task.paraphrase
@@ -93,7 +139,7 @@ async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunReco
         llm_calls=provider.calls, input_tokens=provider.total_input_tokens,
         output_tokens=provider.total_output_tokens, wall_s=round(time.perf_counter() - start, 3),
         llm_s=round(provider.llm_seconds, 3), tool_calls=len(world.calls),
-        tool_faults=sum(1 for c in world.calls if c[2]), error=error)
+        tool_faults=sum(1 for c in world.calls if c[2]), error=error, load1=round(load1, 2))
 
 
 async def main(argv=None) -> None:
@@ -105,9 +151,10 @@ async def main(argv=None) -> None:
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--fault-rate", type=float, default=0.0)
     ap.add_argument("--latency", action="store_true", help="simulate per-tool latency")
-    ap.add_argument("--timeout", type=float, default=300, help="seconds allowed for each LLM request")
+    ap.add_argument("--timeout", type=float, default=900, help="seconds allowed for each LLM request")
     ap.add_argument("--max-llm-calls", type=int, default=0, help="stop once this many calls were made (0 = no cap)")
     ap.add_argument("--think", action="store_true", help="enable model thinking (Ollama only)")
+    ap.add_argument("--require-ac", action="store_true", help="wait while the machine is on battery")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
@@ -116,19 +163,45 @@ async def main(argv=None) -> None:
     agents = [a for a in args.agents.split(",") if a]
     inner = make_provider(args.provider, args.model, args.think, request_timeout=args.timeout)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.pause_file = args.out.with_suffix(args.out.suffix + ".pause")
     meta_path = args.out.with_suffix(args.out.suffix + ".meta.json")
-    meta_path.write_text(json.dumps(_metadata(args), indent=2))
+    with meta_path.open("a") as mf:  # one JSON object per (re)start
+        mf.write(json.dumps(_metadata(args)) + "\n")
+    mem_dir = args.out.with_suffix(args.out.suffix + ".memory")
+    mem_dir.mkdir(exist_ok=True)
+    done = done_keys(args.out)
+    if done:
+        print(f"Resuming: {len(done)} runs already in {args.out}.", file=sys.stderr, flush=True)
 
     total_calls = 0
-    with args.out.open("a") as fh, tempfile.TemporaryDirectory() as tmp:
+    with args.out.open("a") as fh:
         for seed in range(args.seeds):
             for agent in agents:
-                memory_path = os.path.join(tmp, f"{agent}-{seed}.bin")
+                memory_path = mem_dir / f"{agent}-{seed}.bin"
+                backup = memory_path.with_suffix(".bak")
+                if backup.exists():  # a run stopped half-way: undo its memory writes
+                    shutil.copy2(backup, memory_path)
                 for phase in ("first", "repeat"):
                     for task in tasks:
-                        rec = await run_one(task, agent, seed, phase, inner, args, memory_path)
+                        if (task.id, agent, seed, phase) in done:
+                            continue
+                        await wait_until_allowed(args)
+                        if memory_path.exists():
+                            shutil.copy2(memory_path, backup)
+                        else:
+                            backup.unlink(missing_ok=True)
+                        rec = await run_one(task, agent, seed, phase, inner, args, str(memory_path))
+                        if is_infra_error(rec.error):
+                            print(f"seed={seed} {agent} {phase} {task.id}: server error, will retry "
+                                  f"on next start ({rec.error[:80]})", file=sys.stderr, flush=True)
+                            if backup.exists():
+                                shutil.copy2(backup, memory_path)
+                            else:
+                                memory_path.unlink(missing_ok=True)
+                            continue
                         fh.write(rec.to_json() + "\n")
                         fh.flush()
+                        backup.unlink(missing_ok=True)
                         total_calls += rec.llm_calls
                         print(f"seed={seed} {agent:<18} {phase:<6} {task.id:<11} "
                               f"ok={int(rec.success)} calls={rec.llm_calls} "

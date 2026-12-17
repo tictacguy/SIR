@@ -63,6 +63,7 @@ class RunRecord:
     tool_calls: int
     tool_faults: int
     error: str | None = None
+    load1: float | None = None  # 1-minute load average at the start of the run
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
