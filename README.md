@@ -35,6 +35,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Cross-Agent DAG Federation](#cross-agent-dag-federation)
 - [Providers](#providers)
 - [Configuration](#configuration)
+- [Errors](#errors)
 - [CLI](#cli)
 - [Web Dashboard](#web-dashboard)
 - [DAG Visualization](#dag-visualization)
@@ -448,6 +449,31 @@ sir = SIR(
     max_tokens=4096,                  # LLM output limit
     llm_retries=2,                    # retry on LLM/parse failure
 )
+```
+
+## Errors
+
+Every exception SIR raises on purpose derives from `SIRError`, and all of them can be imported from `sir`.
+
+| Exception | Raised when |
+|---|---|
+| `SIRError` | Base class. Catch it to handle any SIR failure. |
+| `PlanningError` | The planner did not produce a usable graph. Base class of `GraphValidationError`. |
+| `GraphValidationError` | After all `llm_retries`, the last model output was not a valid graph: no JSON object, only unknown tools, wrong field types, or a cycle that cannot be repaired. Still importable from `sir.graph`. |
+| `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
+| `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
+
+Failing tools do not raise. The step is marked `StepStatus.FAILED` with the error message, self-healing may repair it, and the run returns a `GraphResult`. Failures of the reasoning pass and of self-healing are logged as warnings and the run continues with the tool results.
+
+```python
+from sir import SIR, GraphValidationError, ProviderError
+
+try:
+    result = sir.run("Search AI news and summarize", tools=[search, summarize])
+except ProviderError as exc:
+    print("LLM not reachable:", exc.__cause__)
+except GraphValidationError:
+    print("The model did not return a valid plan")
 ```
 
 ## CLI
