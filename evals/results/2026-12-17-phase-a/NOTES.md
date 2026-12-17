@@ -33,3 +33,25 @@ Metrics:
 4. LLM calls, tokens and wall time per run, as in the other phases.
 
 Reporting: A2 (current behaviour, 0% so far) and A3 (with the repair) both appear in the paper, labelled as such. A3 does not replace A2.
+
+## Log after the A3 pre-registration
+
+- 22:19 free disk dropped below 3 GB (2.5 GiB), because swap was growing on the same volume, not because of the runs (results folder: 504 KB). The guards paused every run through its pause file: a2-faults20 stopped at 159 rows, and one task already in flight finished after the pause (row 160, written by about 22:20). A3 had not started. qwen2.5:3b was unloaded at 22:20.
+- 22:21-22:22 another project ran 16 jobs on the shared Ollama server with llama3.2:1b by mistake. No row of any phase was produced in that window: a2-faults20 was paused, and A3 had not started yet.
+- 22:22 with free disk back at 11 GiB, the coordinator allowed A3 alone, with the disk guard raised from 3 to 5 GiB; a2-faults20 and the ablations stay paused. run-a3.sh waited for the driver to reach the ablations, which could not happen while the driver was paused in a2-faults20, so it was stopped before it ran anything. A3 was started by hand at 22:22:26 with the run-a3.sh command line, unchanged, from the same worktree at 201e8b5 (header line in a3.log). Only `sir` on seeds 0-2; the exploratory `sir+mem` is not run. First A3 task at about 22:23:30, after the pause file was removed at 22:22:34.
+- From the start of A3 until it expired, llama3.2:1b stayed resident in Ollama next to qwen2.5:3b, idle (no process was using it, checked by the coordinator). It used memory but no compute. Success rates are not affected. For time metrics, rows written while it was resident are compared with the rows after it was unloaded, and left out if they differ.
+- 22:28:55 llama3.2:1b expired and was unloaded. a3.jsonl had 50 rows at that moment: rows 1-50 ran while the 1b model was resident and idle, rows from 51 on ran with qwen2.5:3b alone. Both groups are compared for time metrics as described above.
+- 22:33:44 A3 finished: 84 rows (sir, seeds 0-2, 28 tasks each). qwen2.5:3b unloaded at 22:34. a2-faults20 (160 of its rows) and the ablations stay paused.
+
+## Phase A3 results (22:40)
+
+Same tasks, seeds and model as A2; 95% Wilson intervals.
+
+1. Primary metric. A2 `sir`: 0/84 = 0.0% [0.0, 4.4] (0/28 on each seed). A3 `sir`: 11/84 = 13.1% [7.5, 21.9] (seed 0 4/28, seed 1 4/28, seed 2 3/28). The interval excludes 0.
+2. Repairs. At least one plan was repaired in 62/84 runs = 73.8% [63.5, 82.0]: `bare_step` in 62 runs, `numeric_ids` in 3.
+3. Success with a repair: 11/62 = 17.7% [10.2, 29.0]. Without a repair: 0/22 = 0.0% [0.0, 14.9]. By category: single 11/12 = 91.7% [64.6, 98.5] (A2: 0/12); parallel, chain, fanout and adaptive 0/18 each = 0.0% [0.0, 17.6] (A2: 0/18 each). Every success is a single-tool task: the repair turns a bare step into a valid one-step plan, which is enough only when one step is the whole task. On multi-step tasks the model still writes one step, so the run ends with an incomplete answer (54 of the 73 failures have no error, only a wrong answer). The other 19 failures are invalid graphs: 7 outputs without JSON, 12 graphs rejected by validation.
+4. Cost, medians per run, A2 vs A3: LLM calls 3 vs 2, tokens 1976.5 vs 1340, wall time 5.36 s vs 4.0 s. A3 spends fewer calls because a repaired plan no longer triggers planning retries.
+
+Time metrics and the resident 1b model: rows 1-50 (1b resident) vs rows 51-84 (alone): median wall time 3.91 s vs 4.32 s, median LLM time per call 1.053 s vs 1.13 s; paired by task, the median ratio alone/with-1b of LLM time per call is 0.91, with a range of 0.13 to 8.97 (14 tasks). The two groups do not differ in a consistent direction: the variation follows output length, not the resident model. Time figures are given on all 84 rows, with the rows 51-84 figures as a check.
+
+Reading: the shape of the plan explains part of A2's failure, all of it on single-tool tasks. It does not explain the failure on multi-step tasks: with qwen2.5:3b, SIR's planner almost never produces a multi-step plan. A2 and A3 are both reported, labelled.
