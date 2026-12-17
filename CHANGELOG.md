@@ -14,6 +14,9 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - README: documentation for federation, website badge, quoted install commands for shells like zsh, instructions for installing from the repository, and an explicit license section.
 - Small wording fixes in docstrings, CLI help, the web dashboard and the website. Failed-step notes in the evolutionary memory now read `auto: failed: <error>`.
 
+### Fixed
+- The planner's request for a reasoning pass (`nr: true`) was ignored whenever the graph optimizer was on, which is the default. The optimizer rebuilt the graph without that flag, so tasks that needed a comparison or a summary returned the raw output of the last tool instead, unless the keyword heuristic happened to match the prompt. The optimizer now keeps every field of the graph.
+
 ## 0.0.3 and earlier
 
 See the [commit history](https://github.com/tictacguy/SIRAgent/commits/main).

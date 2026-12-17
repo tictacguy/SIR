@@ -161,3 +161,18 @@ def test_cli_version():
     out = CliRunner().invoke(cli_main, ["--version"])
     assert out.exit_code == 0
     assert sir.__version__ in out.output
+
+
+async def test_optimizer_keeps_the_reasoning_flag(tools):
+    # Two independent lookups, compared by the reasoning pass (nr=true)
+    plan = {"s": [
+        {"id": "s1", "t": "search", "a": {"query": "paris"}},
+        {"id": "s2", "t": "search", "a": {"query": "rome"}},
+    ], "fs": "s2", "nr": True}
+    for optimizer in (True, False):
+        p = FakeProvider(plan, "Paris is warmer.")
+        result = await make_sir(p, enable_optimizer=optimizer).arun("weather in paris and rome", tools)
+
+        assert result.final_result == "Paris is warmer."
+        assert len(p.calls) == 2
+        assert "result for paris" in p.calls[1][-1]["content"]
