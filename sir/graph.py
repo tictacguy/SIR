@@ -7,13 +7,12 @@ import logging
 import re
 from typing import Any
 
+from sir.errors import GraphValidationError
 from sir.models import ActionGraph, Condition, Step
 
 logger = logging.getLogger("sir")
 
 
-class GraphValidationError(Exception):
-    pass
 
 
 # ── Alias expansion (compact LLM output → full model keys) ─────────
@@ -163,6 +162,11 @@ def parse_graph(raw: str) -> ActionGraph:
     return ActionGraph.model_validate(data)
 
 
+def graph_tools(graph: ActionGraph) -> set[str]:
+    """Names of all tools a graph can call, alternatives included."""
+    return {s.tool for s in graph.steps} | {a.tool for s in graph.steps for a in s.alternatives}
+
+
 # ── Validation (lenient mode: fix what we can, reject only fatal) ───
 
 def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
@@ -174,6 +178,11 @@ def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
         if step.tool not in tool_names:
             logger.warning("Removing step %s: unknown tool '%s'", step.id, step.tool)
             continue
+        # Alternatives may only use known tools too
+        for alt in step.alternatives:
+            if alt.tool not in tool_names:
+                logger.warning("Removing alternative '%s' of step %s: unknown tool", alt.tool, step.id)
+        step.alternatives = [a for a in step.alternatives if a.tool in tool_names]
         # Remove unknown dependencies
         step.depends_on = [d for d in step.depends_on if d in ids]
         valid_steps.append(step)

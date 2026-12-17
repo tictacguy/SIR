@@ -10,7 +10,8 @@ from typing import Any, AsyncIterator
 
 from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
-from sir.graph import GraphValidationError, parse_graph, validate_graph
+from sir.errors import CompiledDAGError, GraphValidationError, ProviderError, SIRError
+from sir.graph import graph_tools, parse_graph, validate_graph
 from sir.healing import compile_heal_prompt, merge_healed_results
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
@@ -104,7 +105,7 @@ class SIR:
 
         self._last_graph = graph
 
-        # 5. Execute with speculative execution
+        # 5. Execute: each step starts once its dependencies have finished
         result = await execute_graph(
             graph, tool_map, prompt,
             enable_speculation=self.enable_speculation,
@@ -160,7 +161,9 @@ class SIR:
         all_steps: list[StepResult] = []
         t0 = time.perf_counter()
 
-        async for step_result in execute_graph_stream(graph, tool_map, prompt):
+        async for step_result in execute_graph_stream(
+            graph, tool_map, prompt, enable_speculation=self.enable_speculation,
+        ):
             all_steps.append(step_result)
             yield step_result
 
@@ -399,7 +402,8 @@ class SIR:
         if self.enable_optimizer:
             graph, _ = optimize_graph(graph, tool_names)
 
-        compiled = compile_graph(graph, prompt, sorted(tool_names))
+        # The .sirx file records only the tools this plan uses
+        compiled = compile_graph(graph, prompt, sorted(graph_tools(graph)))
         compiled.save(path)
         logger.info("Compiled DAG saved to %s (%d steps)", path, len(graph.steps))
         return compiled
@@ -413,11 +417,17 @@ class SIR:
     ) -> GraphResult:
         """Execute a pre-compiled .sirx DAG with zero LLM calls."""
         compiled = CompiledDAG.load(path)
-        tool_map = {t.name: t for t in tools}
+        allowed = set(compiled.tool_names)
 
-        missing = set(compiled.tool_names) - set(tool_map.keys())
+        undeclared = graph_tools(compiled.graph) - allowed
+        if undeclared:
+            raise CompiledDAGError(f"Compiled DAG uses tools it does not declare: {sorted(undeclared)}")
+        provided = {t.name: t for t in tools}
+        missing = allowed - provided.keys()
         if missing:
-            raise ValueError(f"Compiled DAG requires tools not provided: {missing}")
+            raise CompiledDAGError(f"Compiled DAG requires tools not provided: {sorted(missing)}")
+        # Only the declared tools are reachable, even if more were passed
+        tool_map = {name: provided[name] for name in allowed}
 
         return await execute_graph(
             compiled.graph, tool_map, compiled.prompt,
@@ -425,17 +435,31 @@ class SIR:
         )
 
     async def _generate_graph(self, messages, tool_names, **kwargs):
-        last_err = None
-        for attempt in range(self.llm_retries + 1):
+        """Ask the provider for a graph, retrying on any failure.
+
+        Raises ``ProviderError`` if the last attempt failed in the provider,
+        ``GraphValidationError`` if it returned output that is not a valid graph.
+        """
+        last_err: SIRError | None = None
+        for attempt in range(max(self.llm_retries, 0) + 1):
             try:
                 raw = await self.provider.generate(messages, **kwargs)
+            except Exception as exc:
+                last_err = ProviderError(f"LLM provider call failed: {exc}")
+                last_err.__cause__ = exc
+            else:
                 self._last_raw_output = raw
-                graph = parse_graph(raw)
-                validate_graph(graph, tool_names)
-                return graph
-            except (GraphValidationError, Exception) as exc:
-                last_err = exc
-                logger.warning("LLM attempt %d failed: %s", attempt + 1, exc)
-                if attempt < self.llm_retries:
-                    await asyncio.sleep(1.0 * (attempt + 1))
+                try:
+                    graph = parse_graph(raw)
+                    validate_graph(graph, tool_names)
+                    return graph
+                except GraphValidationError as exc:
+                    last_err = exc
+                except Exception as exc:
+                    last_err = GraphValidationError(f"Invalid action graph: {exc}")
+                    last_err.__cause__ = exc
+            logger.warning("LLM attempt %d failed: %s", attempt + 1, last_err)
+            if attempt < self.llm_retries:
+                await asyncio.sleep(1.0 * (attempt + 1))
+        assert last_err is not None
         raise last_err

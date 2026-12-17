@@ -53,7 +53,7 @@ class StepStatus(str, Enum):
     SUCCESS = "success"
     FAILED = "failed"
     SKIPPED = "skipped"
-    SPECULATIVE = "speculative"  # executed speculatively, may be re-run
+    SPECULATIVE = "speculative"  # no longer produced, kept for compatibility
 
 
 class StepResult(BaseModel):
@@ -64,7 +64,7 @@ class StepResult(BaseModel):
     result: Any = None
     error: str | None = None
     duration_ms: float = 0.0
-    speculative: bool = False  # True if this was a speculative execution
+    speculative: bool = False  # no longer set, kept for compatibility
     healed: bool = False  # True if this step was repaired by self-healing
 
 

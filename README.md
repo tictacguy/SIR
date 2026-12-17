@@ -17,7 +17,7 @@
 
 ---
 
-SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching, speculative execution, and DAG branching.
+SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching and DAG branching. Each step starts as soon as the steps it depends on have finished.
 
 🌐 Visit the [SIR website](https://tictacguy.github.io/SIRAgent/) for a clear and easy introduction.
 
@@ -35,6 +35,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Cross-Agent DAG Federation](#cross-agent-dag-federation)
 - [Providers](#providers)
 - [Configuration](#configuration)
+- [Errors](#errors)
 - [CLI](#cli)
 - [Web Dashboard](#web-dashboard)
 - [DAG Visualization](#dag-visualization)
@@ -59,7 +60,6 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 <tr><td>Adaptive tool selection</td><td align="center">Yes (slow)</td><td align="center">Yes (slow)</td><td align="center">No, hardcoded</td><td align="center"><strong>Yes (1 call)</strong></td></tr>
 <tr><td>Conditional branching</td><td align="center">Via LLM re-call</td><td align="center">Via LLM re-call</td><td align="center">No</td><td align="center"><strong>Local eval</strong></td></tr>
 <tr><td>Fan-out (map-reduce)</td><td align="center">Manual</td><td align="center">Manual</td><td align="center">No</td><td align="center"><strong>Built-in</strong></td></tr>
-<tr><td>Speculative execution</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
 <tr><td>DAG branching (multi-path)</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
 <tr><td>Post-execution reasoning</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes (same session)</strong></td></tr>
 <tr><td>Post-LLM graph optimization</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
@@ -133,7 +133,7 @@ sir.run(prompt, tools)
 | 2. Prompt Compilation            |  Compressed tool schemas + memory
 | 3. Single LLM Call               |  One inference -> full action graph
 | 4. Graph Optimization            |  Dead-step elimination, dedup, dep inference
-| 5. Parallel Graph Execution      |  Topological sort -> async + speculative
+| 5. Parallel Graph Execution      |  Each step starts when its deps finish
 | 6. Reasoning Pass (if needed)    |  LLM reasons on real tool results
 | 7. Evolutionary Scoring          |  Score steps, deprecate bad ones
 | 8. Memory Persistence            |  Save to dags.bin
@@ -186,9 +186,9 @@ After the LLM generates the DAG, SIR runs three compiler passes before execution
 - **Dead-step elimination** -- removes steps whose output is never referenced
 - **Duplicate merge** -- merges steps calling the same tool with identical args
 
-### Speculative Execution
+### Dependency-Driven Scheduling
 
-While the current layer executes, SIR speculatively launches steps from the next layer if their dependencies are already available. This reduces total wall time on deep DAGs.
+Each step starts as soon as all the steps it depends on (`d`) have finished, without waiting for unrelated steps that are still running. A step never starts before its dependencies, and it runs once (retries aside). The `enable_speculation` setting (default `True`) controls this; the name is kept for compatibility. With `enable_speculation=False`, steps run in layers, and a layer starts only when the whole previous layer has finished.
 
 ### Reasoning Pass
 
@@ -308,6 +308,13 @@ Supports both `$sN.result` references and inline arrays:
 ```json
 {"id":"s1","t":"unreliable_api","a":{"url":"..."},"r":3}
 ```
+
+### Tool Arguments and Allowed Tools
+Before a tool runs, SIR checks the arguments against the function signature: required parameters must be present, unknown parameters are rejected unless the function takes `**kwargs`, and parameters annotated as `str`, `int`, `float`, `bool`, `list` or `dict` must have a value of that type. An `int` passed to a `float` parameter becomes a float, and a number passed to a `str` parameter becomes its string form. Parameters with other annotations (`Any`, `Optional[...]`, unions, custom classes) or none are not checked.
+
+A failed check marks the step as failed with a `ToolArgumentError` message, without calling the tool and without retries, so self-healing can repair it. You can run the same check yourself with `my_tool.validate_args({...})`.
+
+Only the tools passed to `run` can be called, by the plan, by alternatives and by self-healing. A `.sirx` file records the tools its graph uses, and `run_compiled` refuses a file whose graph calls any other tool.
 
 ## Cross-Agent DAG Federation
 
@@ -440,7 +447,7 @@ sir = SIR(
     memory_path="dags.bin",           # binary memory file
     enable_memory=True,               # toggle memory system
     enable_optimizer=True,            # toggle graph compression
-    enable_speculation=True,          # toggle speculative execution
+    enable_speculation=True,          # start steps as soon as their deps finish
     enable_reasoning=True,            # toggle reasoning pass
     tool_mode="adaptive",             # "adaptive" | "strict" | "required"
     deprecation_threshold=3.0,        # score below this -> deprecated
@@ -448,6 +455,32 @@ sir = SIR(
     max_tokens=4096,                  # LLM output limit
     llm_retries=2,                    # retry on LLM/parse failure
 )
+```
+
+## Errors
+
+Every exception SIR raises on purpose derives from `SIRError`, and all of them can be imported from `sir`.
+
+| Exception | Raised when |
+|---|---|
+| `SIRError` | Base class. Catch it to handle any SIR failure. |
+| `PlanningError` | The planner did not produce a usable graph. Base class of `GraphValidationError`. |
+| `GraphValidationError` | After all `llm_retries`, the last model output was not a valid graph: no JSON object, only unknown tools, wrong field types, or a cycle that cannot be repaired. Still importable from `sir.graph`. |
+| `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
+| `ToolArgumentError` | Arguments for a tool do not match its signature. During a run it is recorded on the failed step, not raised. Also a `TypeError`. |
+| `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, its graph calls a tool it does not declare, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
+
+Failing tools do not raise. The step is marked `StepStatus.FAILED` with the error message, self-healing may repair it, and the run returns a `GraphResult`. Failures of the reasoning pass and of self-healing are logged as warnings and the run continues with the tool results.
+
+```python
+from sir import SIR, GraphValidationError, ProviderError
+
+try:
+    result = sir.run("Search AI news and summarize", tools=[search, summarize])
+except ProviderError as exc:
+    print("LLM not reachable:", exc.__cause__)
+except GraphValidationError:
+    print("The model did not return a valid plan")
 ```
 
 ## CLI

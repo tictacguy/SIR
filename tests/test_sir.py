@@ -101,7 +101,7 @@ async def test_invalid_llm_output_is_retried(tools):
 
 async def test_unknown_tool_is_rejected(tools):
     p = FakeProvider({"s": [{"id": "s1", "t": "does_not_exist", "a": {}}], "fs": "s1"})
-    with pytest.raises(Exception):
+    with pytest.raises(sir.GraphValidationError):
         await make_sir(p, llm_retries=0).arun("look up x", tools)
 
 
