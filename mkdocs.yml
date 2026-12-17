@@ -1,0 +1,54 @@
+# Documentation site: the landing page (docs/index.html) stays as it is, and
+# MkDocs adds the guides and the API reference next to it. Build with
+#   pip install -e '.[docs]' && mkdocs build --strict
+site_name: SIR-Agent documentation
+site_url: https://tictacguy.github.io/SIRAgent/
+repo_url: https://github.com/tictacguy/SIRAgent
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+theme:
+  name: readthedocs
+  navigation_depth: 3
+
+nav:
+  - Home: https://tictacguy.github.io/SIRAgent/
+  - Guides:
+      - Production checklist: production.md
+      - API stability: api-stability.md
+      - Threat model: security/threat-model.md
+  - API reference:
+      - SIR: reference/sir.md
+      - Tools: reference/tools.md
+      - Limits: reference/limits.md
+      - Results: reference/results.md
+      - Federation: reference/federation.md
+      - Compiled graphs: reference/compiled.md
+      - Providers: reference/providers.md
+      - Errors: reference/errors.md
+      - Logging: reference/logging.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            docstring_style: google
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            filters: ["!^_"]
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+
+validation:
+  links:
+    absolute_links: relative_to_docs
