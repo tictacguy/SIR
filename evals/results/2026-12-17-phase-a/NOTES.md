@@ -56,3 +56,15 @@ Time metrics and the resident 1b model: rows 1-50 (1b resident) vs rows 51-84 (a
 
 Reading: the shape of the plan explains part of A2's failure, all of it on single-tool tasks. It does not explain the failure on multi-step tasks: with qwen2.5:3b, SIR's planner almost never produces a multi-step plan. A2 and A3 are both reported, labelled.
 - 22:45 harness change for later phases, at the coordinator's request: each row now carries `started_at` and `finished_at` (UTC, ISO 8601) and `ollama_loaded`, the models resident in Ollama when the run started (None if the server cannot be asked). Runs that share the server with another model then show up in the data. A1, A2, A3 and the rest of a2-faults20 run from their own commits and do not have these fields.
+- 23:53 a2-faults20 resumed, with Tommaso's approval, from row 160. Guard at 5 GiB, pause at 00:26, nothing else running.
+- 00:10 a2-faults20 complete: 252 rows (sir, react, react-par; seeds 0-2; both phrasings). The driver reached the ablations, which stay paused (a2-ablations.jsonl is empty). qwen2.5:3b unloaded at 00:11.
+
+## a2-faults20 results (00:15, 2026-12-18)
+
+20% of tool calls fail, injected by the harness. 95% Wilson intervals, all 84 rows per agent.
+
+- sir: 0/84 = 0.0% [0.0, 4.4], as without faults in A2 (0/84). With no plan getting through, the faults have nothing to act on.
+- react: 49/84 = 58.3% [47.7, 68.3]; without faults (A1) 63/84 = 75.0% [64.8, 83.0].
+- react-par: 49/84 = 58.3% [47.7, 68.3]; without faults (A1) 65/84 = 77.4% [67.4, 85.0].
+- Injected faults per run, mean over the first phrasing: react 1.05, react-par 1.29. Single-tool tasks drop from 12/12 to 8/12 for both ReAct agents: one failed call with no retry ends the task.
+- Caveat on the react comparison: the fault-free figures come from A1 (harness at 1b9e6af with local changes), the faulted ones from A2 (179a8fe). The harness differs in the ablation table and in an output cap of 4096 tokens per LLM call added in A2; the ReAct agent code is the same. A2 ran no fault-free ReAct runs. The intervals overlap, so the drop is a direction, not a measured size.
