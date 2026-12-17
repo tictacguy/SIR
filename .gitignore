@@ -20,6 +20,10 @@
 !tests/
 !tests/**
 
+# Allow evaluation harness
+!evals/
+!evals/**
+
 # Allow docs site
 !docs/
 !docs/**
