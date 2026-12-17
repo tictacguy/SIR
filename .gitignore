@@ -36,3 +36,4 @@ __pycache__/
 .env
 evals/results/**/*.memory/
 evals/results/**/*.pause
+evals/results/**/*.log
