@@ -31,9 +31,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://tictacguy.github.io/SIR-Agent/"
-Repository = "https://github.com/tictacguy/SIR-Agent"
-Issues = "https://github.com/tictacguy/SIR-Agent/issues"
+Homepage = "https://tictacguy.github.io/SIRAgent/"
+Repository = "https://github.com/tictacguy/SIRAgent"
+Issues = "https://github.com/tictacguy/SIRAgent/issues"
 
 [project.optional-dependencies]
 ollama = ["ollama>=0.4"]
