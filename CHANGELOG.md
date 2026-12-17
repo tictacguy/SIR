@@ -12,6 +12,7 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 ### Changed
 - The repository moved to [tictacguy/SIRAgent](https://github.com/tictacguy/SIRAgent) and the website to [tictacguy.github.io/SIRAgent](https://tictacguy.github.io/SIRAgent/). The package metadata now points to the new URLs. The old addresses redirect.
 - README: documentation for federation, website badge, quoted install commands for shells like zsh, instructions for installing from the repository, and an explicit license section.
+- Releases are built and uploaded to PyPI by a GitHub Actions workflow with Trusted Publishing, after a maintainer publishes a GitHub release and approves the deployment. No PyPI token is stored. See [docs/releasing.md](docs/releasing.md).
 - Small wording fixes in docstrings, CLI help, the web dashboard and the website. Failed-step notes in the evolutionary memory now read `auto: failed: <error>`.
 
 ## 0.0.3 and earlier
