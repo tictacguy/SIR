@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e '.[dev,ui]'
-      - run: python -m pytest -q
+      - run: python -m pytest -q --cov --cov-report=term
 
   package:
     runs-on: ubuntu-latest
