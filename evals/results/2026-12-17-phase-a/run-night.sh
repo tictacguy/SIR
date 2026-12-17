@@ -1,6 +1,6 @@
 #!/bin/sh
 # Night of 2026-12-17: Ollama window until 00:29, then METAREASONING.
-# Change of plan from run-a1.sh (agreed with the coordinator at 20:50):
+# Change of plan from run-a1.sh (agreed with the coordinator at 20:47):
 # - A1 (old SIR, 0.0.4 parser): SIR stopped at one seed. 0/28 successes,
 #   95% Wilson interval [0, 12.1%], so more seeds of the same code add little.
 # - A1 baselines react and react-par: all 3 seeds. Old sir+mem: one seed.
