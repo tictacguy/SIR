@@ -1,4 +1,4 @@
-"""SIR core engine — single-input-reasoning orchestrator."""
+"""SIR core engine: single-input-reasoning orchestrator."""
 
 from __future__ import annotations
 
@@ -112,11 +112,11 @@ class SIR:
         result.from_memory = prior is not None
         result.optimizations_applied = optimizations
 
-        # 6. Self-healing — repair failed branches
+        # 6. Self-healing: repair failed branches
         if self.enable_healing:
             result = await self._heal(result, graph, tools, **kwargs)
 
-        # 7. Reasoning pass — LLM decides via nr, with heuristic fallback
+        # 7. Reasoning pass: LLM decides via nr, with heuristic fallback
         should_reason = graph.needs_reasoning
         if not should_reason and self.enable_reasoning and result.steps:
             should_reason = self._heuristic_needs_reasoning(prompt)
@@ -386,7 +386,7 @@ class SIR:
         """Plan + optimise a DAG, then compile it to a binary .sirx file.
 
         The resulting file can be executed with ``run_compiled`` without
-        any LLM call — zero inference latency, zero token cost.
+        any LLM call: zero inference latency, zero token cost.
         """
         tool_map = {t.name: t for t in tools}
         tool_names = set(tool_map.keys())
@@ -411,7 +411,7 @@ class SIR:
         *,
         enable_speculation: bool = True,
     ) -> GraphResult:
-        """Execute a pre-compiled .sirx DAG — zero LLM calls."""
+        """Execute a pre-compiled .sirx DAG with zero LLM calls."""
         compiled = CompiledDAG.load(path)
         tool_map = {t.name: t for t in tools}
 

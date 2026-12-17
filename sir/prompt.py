@@ -1,4 +1,4 @@
-"""Prompt compiler — compressed single-shot system prompt with tool modes."""
+"""Prompt compiler: compressed single-shot system prompt with tool modes."""
 
 from __future__ import annotations
 

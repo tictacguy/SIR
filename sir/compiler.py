@@ -1,7 +1,7 @@
 """Compile-Once, Run-Anywhere DAG caching.
 
 Serialises an optimised ActionGraph into a binary `.sirx` file (msgpack).
-At runtime the compiled DAG is loaded and executed directly — zero LLM calls.
+At runtime the compiled DAG is loaded and executed directly, with zero LLM calls.
 """
 
 from __future__ import annotations

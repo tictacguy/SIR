@@ -9,7 +9,12 @@
 !pyproject.toml
 !README.md
 !LICENSE
+!CHANGELOG.md
 !.gitignore
+
+# Allow tests
+!tests/
+!tests/**
 
 # Allow docs site
 !docs/

@@ -1,4 +1,4 @@
-"""SIR UI — FastAPI backend with WebSocket for real-time DAG execution."""
+"""SIR UI: FastAPI backend with WebSocket for real-time DAG execution."""
 
 from __future__ import annotations
 

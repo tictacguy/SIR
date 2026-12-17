@@ -1,4 +1,4 @@
-"""Self-Healing DAGs — targeted micro-DAG repair for failed branches.
+"""Self-Healing DAGs: targeted micro-DAG repair for failed branches.
 
 When steps fail, SIR generates a minimal repair DAG in one additional LLM
 call that replaces only the broken branch.  Successfully healed results are
