@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SIR — Dashboard</title>
+<title>SIR Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
 <style>
@@ -230,7 +230,7 @@ select.input-field{cursor:pointer;appearance:none}
           <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
           <span id="call-badge-text">Single inference</span>
         </div>
-        <div class="call-desc" id="call-desc">1 LLM call — full DAG planned and executed locally</div>
+        <div class="call-desc" id="call-desc">1 LLM call, full DAG planned and executed locally</div>
         <div class="call-desc" id="call-tokens" style="color:var(--accent)"></div>
       </div>
       <div class="status-bar" style="flex:1">
@@ -352,7 +352,7 @@ function runDAG() {
   document.getElementById('btn-run').disabled = true;
   document.getElementById('call-indicator').className = 'call-indicator';
   document.getElementById('call-badge-text').textContent = 'Single inference';
-  document.getElementById('call-desc').textContent = '1 LLM call — full DAG planned and executed locally';
+  document.getElementById('call-desc').textContent = '1 LLM call, full DAG planned and executed locally';
   document.getElementById('call-tokens').textContent = '';
   setStatus('planning', 'Planning...');
 
@@ -381,7 +381,7 @@ function runDAG() {
     } else if (msg.type === 'tools') {
       setStatus('planning', 'Tools loaded: ' + msg.tools.map(function(t){return t.name}).join(', '));
     } else if (msg.type === 'graph') {
-      // graph structure received — no visualization in playground
+      // graph structure received, no visualization in playground
     } else if (msg.type === 'reasoning') {
       setStatus('running', 'Reasoning on tool results...');
       document.getElementById('reasoning-result').style.display = 'block';
@@ -398,7 +398,7 @@ function runDAG() {
       if (calls === 1) {
         ci.className = 'call-indicator';
         document.getElementById('call-badge-text').textContent = 'Single inference';
-        document.getElementById('call-desc').textContent = '1 LLM call — full DAG planned and executed locally';
+        document.getElementById('call-desc').textContent = '1 LLM call, full DAG planned and executed locally';
       } else if (calls === 2 && msg.healed && !msg.reasoning) {
         ci.className = 'call-indicator healed';
         document.getElementById('call-badge-text').textContent = '1+1 inference (healed)';
@@ -413,7 +413,7 @@ function runDAG() {
         document.getElementById('call-desc').textContent = '1 DAG + 1 self-healing + 1 reasoning';
       }
       if (msg.healed_steps && msg.healed_steps.length) {
-        document.getElementById('call-desc').textContent += ' — healed: ' + msg.healed_steps.join(', ');
+        document.getElementById('call-desc').textContent += ', healed: ' + msg.healed_steps.join(', ');
       }
       var inT = msg.total_input_tokens || 0;
       var outT = msg.total_output_tokens || 0;

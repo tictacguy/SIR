@@ -1,4 +1,4 @@
-"""@tool decorator — extracts JSON-schema from function signatures."""
+"""@tool decorator: extracts JSON-schema from function signatures."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""SIR — Single-Input-Reasoning SDK."""
+"""SIR: Single-Input-Reasoning SDK."""
 
 from sir.compiler import CompiledDAG
 from sir.core import SIR

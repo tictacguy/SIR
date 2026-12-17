@@ -1,4 +1,4 @@
-"""Cross-Agent DAG Federation — multi-agent orchestration in a single planning cycle.
+"""Cross-Agent DAG Federation: multi-agent orchestration in a single planning cycle.
 
 Multiple SIR instances collaborate on a single distributed DAG. The parent
 agent sees child agents as regular tools (``delegate_<name>``). During

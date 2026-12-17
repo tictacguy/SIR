@@ -211,7 +211,7 @@ class BedrockProvider(LLMProvider):
 # ── OpenRouter ──────────────────────────────────────────────────────
 
 class OpenRouterProvider(OpenAIProvider):
-    """OpenRouter — access 200+ models via OpenAI-compatible API."""
+    """OpenRouter: access 200+ models via OpenAI-compatible API."""
 
     def __init__(self, model: str = "openai/gpt-4o", api_key: str | None = None):
         super().__init__(
@@ -224,7 +224,7 @@ class OpenRouterProvider(OpenAIProvider):
 # ── Perplexity ──────────────────────────────────────────────────────
 
 class PerplexityProvider(OpenAIProvider):
-    """Perplexity Sonar — OpenAI-compatible API."""
+    """Perplexity Sonar, OpenAI-compatible API."""
 
     def __init__(self, model: str = "sonar-pro", api_key: str | None = None):
         super().__init__(
@@ -237,7 +237,7 @@ class PerplexityProvider(OpenAIProvider):
 # ── Mistral ─────────────────────────────────────────────────────────
 
 class MistralProvider(OpenAIProvider):
-    """Mistral AI — OpenAI-compatible API."""
+    """Mistral AI, OpenAI-compatible API."""
 
     def __init__(self, model: str = "mistral-large-latest", api_key: str | None = None):
         super().__init__(

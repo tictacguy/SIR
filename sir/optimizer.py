@@ -1,4 +1,4 @@
-"""Graph optimizer — post-LLM DAG optimization passes."""
+"""Graph optimizer: post-LLM DAG optimization passes."""
 
 from __future__ import annotations
 

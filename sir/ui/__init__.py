@@ -1,1 +1,1 @@
-"""SIR UI — local web dashboard."""
+"""SIR UI: local web dashboard."""
