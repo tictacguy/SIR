@@ -517,6 +517,7 @@ SIR logs to the `sir` logger. Each record carries the run id (`record.sir_run_id
 |---|---|---|
 | `memory.hit` | INFO | `logic_id`, `times_used`, `avg_score` |
 | `llm.call` | DEBUG | `input_tokens`, `output_tokens`, `duration_ms` |
+| `plan.repaired` | INFO | `repair`: `bare_step` or `numeric_ids` (see the CHANGELOG) |
 | `plan.attempt_failed` | WARNING | `attempt`, `error_type` |
 | `plan.optimized` | INFO | `optimizations` |
 | `plan.ready` | INFO | `steps`, `final_step` |

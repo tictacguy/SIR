@@ -23,6 +23,7 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - `SECURITY.md` with the private reporting process, and a [threat model](docs/security/threat-model.md).
 
 ### Changed
+- The plan parser repairs two shapes that small models often produce, and logs a `plan.repaired` event for each: a single step written without the `s` list (`{"t": "search", "a": {...}}`) becomes a plan of one step, if it is the only JSON object in the output; integer step ids, dependencies and `fs` become `"sN"`. Values are only moved or renamed, never evaluated. Other malformed plans are rejected as before.
 - Planning failures are typed. When all retries fail, `run`, `arun`, `arun_stream` and `compile` raise `ProviderError` if the last attempt failed in the provider, and `GraphValidationError` if the model output was not a valid graph. Before, they re-raised whatever the last attempt raised, for example a `ConnectionError` from the HTTP client or a pydantic `ValidationError`. Code that caught those specific types should catch `ProviderError` or `GraphValidationError`, or `SIRError` for both.
 - `.sirx` files record only the tools their graph uses, not every tool available at compile time, so `run_compiled` no longer needs unused tools. `run_compiled` refuses a file whose graph calls a tool it does not declare, and passes only the declared tools to the executor.
 - Alternatives (`alt`) that name an unknown tool are removed when the graph is validated, like steps with unknown tools.
