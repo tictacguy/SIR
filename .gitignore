@@ -12,6 +12,10 @@
 !CHANGELOG.md
 !.gitignore
 
+# Allow CI
+!.github/
+!.github/**
+
 # Allow tests
 !tests/
 !tests/**
