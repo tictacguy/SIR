@@ -42,6 +42,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Web Dashboard](#web-dashboard)
 - [DAG Visualization](#dag-visualization)
 - [Roadmap](#roadmap)
+- [Versioning](#versioning)
 - [License](#license)
 
 ## What Makes SIR Different
@@ -688,6 +689,10 @@ The following features are under active development.
 ### ~~Compile-Once, Run-Anywhere DAG Caching~~ ✅
 
 ~~Optimized DAGs are compiled into a binary executable format that no longer requires the LLM. For recurring tasks, SIR becomes a pure runtime with zero inference latency and zero token cost.~~
+
+## Versioning
+
+Versions follow Semantic Versioning, with the rules for 0.x releases described in [API stability](https://github.com/tictacguy/SIRAgent/blob/main/docs/api-stability.md). That page also lists what counts as public API and how deprecations are announced. Every change is recorded in the [changelog](https://github.com/tictacguy/SIRAgent/blob/main/CHANGELOG.md).
 
 ## License
 
