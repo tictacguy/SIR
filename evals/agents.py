@@ -185,7 +185,10 @@ SIR_CONFIGS: dict[str, dict] = {
     "sir": {},
     "sir-no-reasoning": {"enable_reasoning": False},
     "sir-no-healing": {"enable_healing": False},
-    "sir-no-optimizer": {"enable_optimizer": False, "enable_speculation": False},
+    "sir-no-optimizer": {"enable_optimizer": False},
+    # enable_speculation=False runs steps layer by layer instead of as soon as
+    # their own dependencies finish (dependency-driven scheduling, #36)
+    "sir-layered": {"enable_speculation": False},
 }
 
 
