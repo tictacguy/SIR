@@ -9,7 +9,7 @@ from typing import Any, AsyncIterator, Callable, Awaitable
 
 from sir.errors import BudgetExceededError, ToolArgumentError
 from sir.limits import RunBudget
-from sir.log import event
+from sir.log import event, failure
 from sir.graph import evaluate_condition, resolve_refs, topological_sort
 from sir.models import ActionGraph, GraphResult, Step, StepResult, StepStatus
 from sir.tool import ToolSpec
@@ -144,12 +144,15 @@ async def _run_steps(
 
 def _record(outcome: StepResult | list[StepResult], results: dict[str, Any], failed_ids: set[str]) -> None:
     for sr in outcome if isinstance(outcome, list) else [outcome]:
-        event(
-            "step.finished", "Step %s (%s): %s", sr.step_id, sr.tool, sr.status.value,
-            level=logging.INFO if sr.status == StepStatus.FAILED else logging.DEBUG,
-            step_id=sr.step_id, tool=sr.tool, status=sr.status.value,
-            duration_ms=round(sr.duration_ms, 3), error=sr.error,
-        )
+        fields = {"step_id": sr.step_id, "tool": sr.tool, "status": sr.status.value,
+                  "duration_ms": round(sr.duration_ms, 3)}
+        if sr.status == StepStatus.FAILED:
+            # The error text can quote tool output: only at DEBUG
+            failure("step.finished", "Step %s (%s): failed", sr.step_id, sr.tool,
+                    error=sr.error or "", level=logging.INFO, **fields)
+        else:
+            event("step.finished", "Step %s (%s): %s", sr.step_id, sr.tool, sr.status.value,
+                  level=logging.DEBUG, error=sr.error, **fields)
     if isinstance(outcome, list):
         # Foreach results: collect all successes into a list under the step_id
         successes = [s.result for s in outcome if s.status == StepStatus.SUCCESS]

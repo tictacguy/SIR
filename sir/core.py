@@ -14,7 +14,7 @@ from sir.errors import BudgetExceededError, CompiledDAGError, GraphValidationErr
 from sir.graph import graph_tools, parse_graph, validate_graph
 from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
 from sir.limits import Limits, RunBudget
-from sir.log import event, run_context
+from sir.log import event, failure, run_context
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
@@ -318,13 +318,13 @@ class SIR:
             reasoning = await self._llm(
                 budget, reasoning_messages, json_mode=False, max_tokens=self.max_tokens,
             )
-            event("reasoning.done", "Reasoning pass result: %s", reasoning[:200] if reasoning else "None",
-                  chars=len(reasoning or ""))
+            event("reasoning.done", "Reasoning pass: %d chars", len(reasoning or ""), chars=len(reasoning or ""))
+            logger.debug("Reasoning pass result: %s", reasoning[:200] if reasoning else "None")
             return reasoning.strip() if reasoning and reasoning.strip() else None
         except BudgetExceededError:
             raise
         except Exception as exc:
-            event("reasoning.failed", "Reasoning pass failed: %s", exc, level=logging.WARNING, error=str(exc))
+            failure("reasoning.failed", "Reasoning pass failed", error=exc)
             return None
 
     # ── Self-healing ────────────────────────────────────────────────
@@ -379,7 +379,7 @@ class SIR:
         except BudgetExceededError:
             raise
         except Exception as exc:
-            event("heal.failed", "Self-healing failed: %s", exc, level=logging.WARNING, error=str(exc))
+            failure("heal.failed", "Self-healing failed", error=exc)
 
         return result
 
@@ -427,8 +427,7 @@ class SIR:
                     except BudgetExceededError:
                         raise
                     except Exception as exc:
-                        event("replay.failed", "Replay of %s failed: %s", sid, exc,
-                              level=logging.WARNING, step_id=sid, error=str(exc))
+                        failure("replay.failed", "Replay of %s failed", sid, error=exc, step_id=sid)
 
         return result
 
@@ -552,8 +551,7 @@ class SIR:
                 except Exception as exc:
                     last_err = GraphValidationError(f"Invalid action graph: {exc}")
                     last_err.__cause__ = exc
-            event("plan.attempt_failed", "LLM attempt %d failed: %s", attempt + 1, last_err,
-                  level=logging.WARNING, attempt=attempt + 1, error=str(last_err))
+            failure("plan.attempt_failed", "LLM attempt %d failed", attempt + 1, error=last_err, attempt=attempt + 1)
             if attempt < self.llm_retries:
                 await asyncio.sleep(1.0 * (attempt + 1))
         assert last_err is not None
@@ -575,5 +573,4 @@ def _finish_run(result: GraphResult, budget: RunBudget, run_id: str) -> GraphRes
 
 
 def _log_run_failed(exc: Exception, budget: RunBudget) -> None:
-    event("run.failed", "Run failed: %s: %s", type(exc).__name__, exc, level=logging.WARNING,
-          error_type=type(exc).__name__, error=str(exc), **budget.usage().model_dump())
+    failure("run.failed", "Run failed", error=exc, **budget.usage().model_dump())

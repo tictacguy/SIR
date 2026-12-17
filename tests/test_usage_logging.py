@@ -127,7 +127,8 @@ async def test_records_carry_the_run_id_and_events(records):
     steps = {r.sir_step_id: r for r in mine if r.sir_event == "step.finished"}
     assert steps["s1"].sir_status == "success" and steps["s1"].levelno == logging.DEBUG
     assert steps["s2"].sir_status == "failed" and steps["s2"].levelno == logging.INFO
-    assert steps["s2"].sir_error
+    detail = next(r for r in mine if r.sir_event == "step.finished.detail")
+    assert detail.levelno == logging.DEBUG and "down" in detail.sir_error
     # Records point at the code that logged them, not at the helper
     assert {r.module for r in mine} <= {"core", "executor"}
 
@@ -185,3 +186,31 @@ async def test_stream_closed_from_another_task_does_not_raise():
     await stream.__anext__()
     # The event loop closes abandoned generators from its own task
     await asyncio.create_task(stream.aclose())
+
+
+async def test_content_is_logged_only_at_debug(records):
+    secret = "CUSTOMER-4711"
+
+    @tool
+    def leaky(query: str) -> str:
+        """Fails with data in the message."""
+        raise RuntimeError(f"lookup failed for {secret}")
+
+    # pydantic quotes the bad value in its error message
+    bad_plan = {"s": [{"id": "s1", "t": "search", "a": secret}]}
+    plan = {"s": [{"id": "s1", "t": "search", "a": {"query": secret}},
+                  {"id": "s2", "t": "leaky", "a": {"query": "y"}}], "fs": "s1", "nr": True}
+    p = CountingProvider(bad_plan, plan, f"The answer is {secret}")
+    await make_sir(p, enable_reasoning=True, enable_optimizer=False, enable_healing=False).arun("x", [search, leaky])
+
+    def text(r):
+        return r.getMessage() + " " + " ".join(str(v) for k, v in vars(r).items() if k.startswith("sir_"))
+
+    visible = [r for r in records if r.levelno >= logging.INFO]
+    assert {"plan.attempt_failed", "step.finished", "reasoning.done", "run.finished"} <= {r.sir_event for r in visible}
+    assert not [text(r) for r in visible if secret in text(r)]
+    # The content is still there for whoever turns on DEBUG
+    assert any(secret in text(r) for r in records if r.levelno == logging.DEBUG)
+    details = {r.sir_event: r for r in records if r.sir_event and r.sir_event.endswith(".detail")}
+    assert secret in details["plan.attempt_failed.detail"].sir_error
+    assert secret in details["step.finished.detail"].sir_error

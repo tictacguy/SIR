@@ -510,16 +510,16 @@ SIR logs to the `sir` logger. Each record carries the run id (`record.sir_run_id
 |---|---|---|
 | `memory.hit` | INFO | `logic_id`, `times_used`, `avg_score` |
 | `llm.call` | DEBUG | `input_tokens`, `output_tokens`, `duration_ms` |
-| `plan.attempt_failed` | WARNING | `attempt`, `error` |
+| `plan.attempt_failed` | WARNING | `attempt`, `error_type` |
 | `plan.optimized` | INFO | `optimizations` |
 | `plan.ready` | INFO | `steps`, `final_step` |
-| `step.finished` | DEBUG, INFO if failed | `step_id`, `tool`, `status`, `duration_ms`, `error` |
-| `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `failed_steps`, `repaired_steps`, `error` |
-| `replay.failed` | WARNING | `step_id`, `error` |
-| `reasoning.start`, `reasoning.done`, `reasoning.failed` | INFO, INFO, WARNING | `chars`, `error` |
+| `step.finished` | DEBUG, INFO if failed | `step_id`, `tool`, `status`, `duration_ms` |
+| `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `failed_steps`, `repaired_steps`, `error_type` |
+| `replay.failed` | WARNING | `step_id`, `error_type` |
+| `reasoning.start`, `reasoning.done`, `reasoning.failed` | INFO, INFO, WARNING | `chars`, `error_type` |
 | `compile.saved` | INFO | `path`, `steps` |
 | `run.finished` | INFO | `steps`, `failed`, `skipped`, `healed`, `from_memory`, and the `usage` fields |
-| `run.failed` | WARNING | `error_type`, `error`, and the `usage` fields so far |
+| `run.failed` | WARNING | `error_type`, and the `usage` fields so far |
 
 `JsonFormatter` writes one JSON object per line, ready for a log collector:
 
@@ -537,7 +537,7 @@ logging.getLogger("sir").setLevel(logging.INFO)
 {"time": "2026-12-17T21:30:00.120000+00:00", "level": "INFO", "logger": "sir", "message": "Run finished: 3 steps (0 failed), LLM calls: 1, tool calls: 3", "run_id": "4f1c2a9b7e10", "event": "run.finished", "steps": 3, "failed": 0, "skipped": 0, "healed": false, "from_memory": false, "llm_calls": 1, "input_tokens": 812, "output_tokens": 96, "llm_ms": 1450.2, "tool_calls": 3, "tool_ms": 35.7}
 ```
 
-Log records can contain parts of tool errors and model output. Treat them like the data your tools handle.
+Records at INFO and above carry metadata only: ids, tool names, counts, durations and error types. Content that can include user data is logged only at DEBUG: the start of the reasoning answer, and the error messages, which can quote tool output, model output or the prompt. Each failure event has a `<event>.detail` record at DEBUG with the message in `error`. Turn on DEBUG for the `sir` logger only where its records may hold the data your tools handle.
 
 ## Errors
 
