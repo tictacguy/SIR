@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from sir.errors import GraphValidationError
+from sir.log import event
 from sir.models import ActionGraph, Condition, Step
 
 logger = logging.getLogger("sir")
@@ -103,8 +104,10 @@ def _iter_json_objects(text: str):
                 start = None
 
 
-def _extract_json_object(raw: str) -> dict:
+def _extract_json_object(raw: str) -> tuple[dict, int]:
     """Extract the action graph from raw model output, tolerating surrounding text.
+
+    Returns the object and the number of JSON objects found in the output.
 
     Reasoning models often write their thoughts first, sometimes quoting pieces of
     the plan as JSON, and end the reasoning with ``</think>``. Everything up to the
@@ -124,24 +127,80 @@ def _extract_json_object(raw: str) -> dict:
     try:
         data = json.loads(text)
         if isinstance(data, dict):
-            return data
+            return data, 1
     except json.JSONDecodeError:
         pass
 
     objects = list(_iter_json_objects(text))
     graphs = [o for o in objects if any(k in o for k in _GRAPH_KEYS)]
     if graphs:
-        return graphs[-1]
+        return graphs[-1], len(objects)
     if objects:
-        return objects[0]
+        return objects[0], len(objects)
     raise GraphValidationError(f"No valid JSON object found in LLM output ({len(raw)} chars)")
 
 
 # ── Parsing ─────────────────────────────────────────────────────────
 
+_ROOT_KEYS = set(_ROOT_ALIASES.values())
+
+
+def _step_id(value: Any) -> Any:
+    """``2`` becomes ``"s2"``; anything else is left for validation."""
+    return f"s{value}" if type(value) is int else value
+
+
+def _repair_plan(data: dict, objects: int) -> list[str]:
+    """Fix two shapes small models often produce; return what was repaired.
+
+    - ``bare_step``: a single step without the ``s`` list, for example
+      ``{"t": "search", "a": {...}}``. It becomes a plan of one step, with id
+      ``s1`` if it has none. Root keys found in it (``fs``, ``nr``, ``ps``)
+      stay at the root. Only when it is the one JSON object in the output:
+      several bare steps, or a list of steps, would lose all but one step.
+    - ``numeric_ids``: integer step ids, dependencies or ``fs`` become
+      ``"sN"``, the form ``$sN.result`` references use.
+
+    Nothing else is changed: other malformed plans are rejected as before.
+    Values are only moved or renamed, never evaluated.
+    """
+    repairs = []
+    if "steps" not in data and ("t" in data or "tool" in data) and objects == 1:
+        step = _expand_step({k: v for k, v in data.items() if k not in _ROOT_KEYS})
+        step.setdefault("id", "s1")
+        root = {k: v for k, v in data.items() if k in _ROOT_KEYS}
+        data.clear()
+        data.update(root, steps=[step])
+        repairs.append("bare_step")
+
+    numeric = False
+    steps = data.get("steps")
+    if isinstance(steps, list):
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            if type(step.get("id")) is int:
+                step["id"], numeric = _step_id(step["id"]), True
+            deps = step.get("depends_on")
+            if isinstance(deps, list) and any(type(d) is int for d in deps):
+                step["depends_on"], numeric = [_step_id(d) for d in deps], True
+    if type(data.get("final_step")) is int:
+        data["final_step"], numeric = _step_id(data["final_step"]), True
+    if numeric:
+        repairs.append("numeric_ids")
+    return repairs
+
+
 def parse_graph(raw: str) -> ActionGraph:
-    data = _extract_json_object(raw)
-    data = _expand_aliases(data)
+    """Parse model output into a graph.
+
+    Logs a ``plan.repaired`` event (INFO, with the kind of repair only) for
+    each repair made by ``_repair_plan``.
+    """
+    found, objects = _extract_json_object(raw)
+    data = _expand_aliases(found)
+    for repair in _repair_plan(data, objects):
+        event("plan.repaired", "Plan repaired: %s", repair, repair=repair)
 
     # Auto-infer final_step if missing: last step with no dependents
     if not data.get("final_step"):

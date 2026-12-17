@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from sir import SIR
@@ -64,6 +64,7 @@ class RunRecord:
     tool_faults: int
     error: str | None = None
     load1: float | None = None  # 1-minute load average at the start of the run
+    plan_repairs: list[str] = field(default_factory=list)  # plan.repaired events during the run (phase A3)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))

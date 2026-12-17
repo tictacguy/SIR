@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 import json
+import logging
 import platform
 import subprocess
 
@@ -128,8 +129,32 @@ def done_keys(path: Path) -> set:
     return keys
 
 
+class _RepairLog(logging.Handler):
+    """Collects the kind of each plan.repaired event; runs are sequential."""
+
+    def __init__(self):
+        super().__init__(level=logging.INFO)
+        self.repairs: list[str] = []
+
+    def emit(self, record):
+        if getattr(record, "sir_event", None) == "plan.repaired":
+            self.repairs.append(record.sir_repair)
+
+
+_repair_log = _RepairLog()
+logging.getLogger("sir").addHandler(_repair_log)
+# With a handler attached, Python's last-resort handler no longer prints the
+# warnings: print them to stderr as before, in the same format.
+_stderr = logging.StreamHandler(sys.stderr)
+_stderr.setLevel(logging.WARNING)
+logging.getLogger("sir").addHandler(_stderr)
+if logging.getLogger("sir").getEffectiveLevel() > logging.INFO:
+    logging.getLogger("sir").setLevel(logging.INFO)
+
+
 async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunRecord:
     load1 = os.getloadavg()[0]
+    _repair_log.repairs = []
     world = World(seed=seed, fault_rate=args.fault_rate, latency=args.latency)
     provider = CountingProvider(inner)
     prompt = task.prompt if phase == "first" else task.paraphrase
@@ -145,7 +170,8 @@ async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunReco
         llm_calls=provider.calls, input_tokens=provider.total_input_tokens,
         output_tokens=provider.total_output_tokens, wall_s=round(time.perf_counter() - start, 3),
         llm_s=round(provider.llm_seconds, 3), tool_calls=len(world.calls),
-        tool_faults=sum(1 for c in world.calls if c[2]), error=error, load1=round(load1, 2))
+        tool_faults=sum(1 for c in world.calls if c[2]), error=error, load1=round(load1, 2),
+        plan_repairs=list(_repair_log.repairs))
 
 
 async def main(argv=None) -> None:
