@@ -61,10 +61,14 @@ class LocalOllama(OllamaProvider):
     async def generate(self, messages, **kwargs):
         from ollama import Client
 
+        # Cap the output: small models can fall into endless repetition, and
+        # SIR's own OllamaProvider does not pass max_tokens on (issue to fix).
+        options = {"num_predict": kwargs.get("max_tokens", 4096)}
+
         def _call():
             extra = {"think": True} if self.think else {}
             resp = Client(host=self.host, timeout=self.request_timeout).chat(
-                model=self.model, messages=messages, **extra)
+                model=self.model, messages=messages, options=options, **extra)
             self._track_tokens(resp.prompt_eval_count or 0, resp.eval_count or 0)
             return resp.message.content
 
