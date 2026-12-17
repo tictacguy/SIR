@@ -21,6 +21,10 @@
 !tests/
 !tests/**
 
+# Allow examples
+!examples/
+!examples/**
+
 # Allow docs site
 !docs/
 !docs/**

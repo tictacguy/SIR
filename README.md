@@ -124,6 +124,8 @@ print(result.final_result)
 
 One LLM call. Full DAG. Parallel execution. Result.
 
+The [examples/](https://github.com/tictacguy/SIRAgent/tree/main/examples) folder has small scripts that run offline, with a provider that replays a fixed plan: [basic.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/basic.py) (parallel steps and a join), [memory.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/memory.py) (evolutionary memory), [federation.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/federation.py) (delegating to other agents) and [compiled.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/compiled.py) (compile once, run without LLM calls). Run one with `python examples/basic.py`. CI runs all of them.
+
 ## How It Works
 
 ```
