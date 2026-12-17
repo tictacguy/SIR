@@ -203,8 +203,9 @@ class Memory:
                 if step_res:
                     auto = 8.0 if step_res.status == StepStatus.SUCCESS else 2.0
                     sr.score = sr.score * 0.6 + auto * 0.4
-                    if step_res.status == StepStatus.FAILED:
-                        sr.notes.append(f"auto: failed: {step_res.error}")
+                    if step_res.status == StepStatus.FAILED and step_res.error:
+                        sr.notes.append(f"auto: failed: {step_res.error[:100]}")
+                        sr.notes = sr.notes[-10:]
 
             if sr.executions >= 3 and sr.score < self.threshold:
                 sr.deprecated = True
