@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, fields
 from typing import Any
 
 from sir.errors import BudgetExceededError
+from sir.models import Usage
 from sir.tool import ToolSpec
 
 
@@ -48,13 +50,16 @@ class Limits:
 
 
 class RunBudget:
-    """Counters for one run, checked against ``Limits``."""
+    """Counters for one run, checked against ``Limits`` and reported as ``Usage``."""
 
     def __init__(self, limits: Limits | None = None):
         self.limits = limits or Limits()
         self.llm_calls = 0
-        self.llm_tokens = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.llm_ms = 0.0
         self.tool_calls = 0
+        self.tool_ms = 0.0
         self._slots = asyncio.Semaphore(self.limits.max_concurrency) if self.limits.max_concurrency else None
 
     def charge_llm_call(self) -> None:
@@ -67,9 +72,20 @@ class RunBudget:
             raise BudgetExceededError("max_llm_tokens", self.llm_tokens, tokens)
         self.llm_calls += 1
 
-    def charge_llm_tokens(self, used: int) -> None:
+    @property
+    def llm_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    def usage(self) -> Usage:
+        return Usage(
+            llm_calls=self.llm_calls, input_tokens=self.input_tokens, output_tokens=self.output_tokens,
+            llm_ms=round(self.llm_ms, 3), tool_calls=self.tool_calls, tool_ms=round(self.tool_ms, 3),
+        )
+
+    def charge_llm_tokens(self, input_tokens: int, output_tokens: int) -> None:
         """Add the tokens of a finished call."""
-        self.llm_tokens += used
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
         allowed = self.limits.max_llm_tokens
         if allowed is not None and self.llm_tokens > allowed:
             raise BudgetExceededError("max_llm_tokens", self.llm_tokens, allowed)
@@ -87,9 +103,12 @@ class RunBudget:
 
     async def _timed(self, tool_fn: ToolSpec, args: dict[str, Any]) -> Any:
         timeout = self.limits.tool_timeout
-        if timeout is None:
-            return await tool_fn(**args)
+        t0 = time.perf_counter()
         try:
+            if timeout is None:
+                return await tool_fn(**args)
             return await asyncio.wait_for(tool_fn(**args), timeout)
         except asyncio.TimeoutError:
             raise TimeoutError(f"Tool '{tool_fn.name}' timed out after {timeout:g} s") from None
+        finally:
+            self.tool_ms += (time.perf_counter() - t0) * 1000

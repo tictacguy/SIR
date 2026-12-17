@@ -36,6 +36,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Providers](#providers)
 - [Configuration](#configuration)
 - [Limits and Budgets](#limits-and-budgets)
+- [Usage and Logging](#usage-and-logging)
 - [Errors](#errors)
 - [CLI](#cli)
 - [Web Dashboard](#web-dashboard)
@@ -490,6 +491,53 @@ The values above are the defaults. A run usually needs one to five LLM calls, so
 | `max_llm_calls`, `max_llm_tokens`, `max_tool_calls` | `BudgetExceededError` is raised and the run stops. Steps still running are cancelled. The token budget is checked after each call, so the call that crosses it has already happened. |
 
 `run_compiled` takes `limits=` too and applies the tool limits. Federated child agents use their own `limits`; for the parent, each delegation is one tool call subject to `tool_timeout`.
+
+## Usage and Logging
+
+Every `GraphResult` reports what the run used in `result.usage`, across planning, retries, steps, self-healing and the reasoning pass:
+
+```python
+result = sir.run("...", tools)
+u = result.usage
+print(u.llm_calls, u.input_tokens, u.output_tokens, u.llm_ms, u.tool_calls, u.tool_ms)
+```
+
+Token counts are the ones reported by the provider. `llm_ms` and `tool_ms` add up the time of each call, so `tool_ms` can be larger than the run time when tools run in parallel. `run_compiled` reports tool usage and no LLM calls. In a `Federation` run, the usage covers the parent; each child run has its own.
+
+SIR logs to the `sir` logger. Each record carries the run id (`record.sir_run_id`, also in `result.run_id`) and, for the records below, an event name (`record.sir_event`) and event fields as `sir_<field>` attributes:
+
+| Event | Level | Fields |
+|---|---|---|
+| `memory.hit` | INFO | `logic_id`, `times_used`, `avg_score` |
+| `llm.call` | DEBUG | `input_tokens`, `output_tokens`, `duration_ms` |
+| `plan.attempt_failed` | WARNING | `attempt`, `error` |
+| `plan.optimized` | INFO | `optimizations` |
+| `plan.ready` | INFO | `steps`, `final_step` |
+| `step.finished` | DEBUG, INFO if failed | `step_id`, `tool`, `status`, `duration_ms`, `error` |
+| `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `failed_steps`, `repaired_steps`, `error` |
+| `replay.failed` | WARNING | `step_id`, `error` |
+| `reasoning.start`, `reasoning.done`, `reasoning.failed` | INFO, INFO, WARNING | `chars`, `error` |
+| `compile.saved` | INFO | `path`, `steps` |
+| `run.finished` | INFO | `steps`, `failed`, `skipped`, `healed`, `from_memory`, and the `usage` fields |
+| `run.failed` | WARNING | `error_type`, `error`, and the `usage` fields so far |
+
+`JsonFormatter` writes one JSON object per line, ready for a log collector:
+
+```python
+import logging
+from sir import JsonFormatter
+
+handler = logging.StreamHandler()
+handler.setFormatter(JsonFormatter())
+logging.getLogger("sir").addHandler(handler)
+logging.getLogger("sir").setLevel(logging.INFO)
+```
+
+```json
+{"time": "2026-12-17T21:30:00.120000+00:00", "level": "INFO", "logger": "sir", "message": "Run finished: 3 steps (0 failed), LLM calls: 1, tool calls: 3", "run_id": "4f1c2a9b7e10", "event": "run.finished", "steps": 3, "failed": 0, "skipped": 0, "healed": false, "from_memory": false, "llm_calls": 1, "input_tokens": 812, "output_tokens": 96, "llm_ms": 1450.2, "tool_calls": 3, "tool_ms": 35.7}
+```
+
+Log records can contain parts of tool errors and model output. Treat them like the data your tools handle.
 
 ## Errors
 
