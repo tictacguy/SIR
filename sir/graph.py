@@ -139,8 +139,6 @@ def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | No
     dependencies dropped, duplicate ids removed, cycles broken. A graph with
     no valid step, or with more than ``max_steps`` steps, is rejected.
     """
-    ids = {s.id for s in graph.steps}
-
     # Remove steps with unknown tools instead of crashing
     valid_steps = []
     for step in graph.steps:
@@ -152,11 +150,13 @@ def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | No
             if alt.tool not in tool_names:
                 logger.warning("Removing alternative '%s' of step %s: unknown tool", alt.tool, step.id)
         step.alternatives = [a for a in step.alternatives if a.tool in tool_names]
-        # Remove unknown dependencies
-        step.depends_on = [d for d in step.depends_on if d in ids]
         valid_steps.append(step)
     graph.steps = valid_steps
     ids = {s.id for s in graph.steps}
+
+    # Drop dependencies on unknown or removed steps, and repeated ones
+    for step in graph.steps:
+        step.depends_on = [d for d in dict.fromkeys(step.depends_on) if d in ids]
 
     if not graph.steps:
         raise GraphValidationError("No valid steps after filtering unknown tools")
@@ -193,7 +193,16 @@ def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | No
         _detect_cycles(graph.steps)  # re-validate
 
 
+def _check_dependencies(steps: list[Step]) -> None:
+    ids = {s.id for s in steps}
+    for s in steps:
+        unknown = [d for d in s.depends_on if d not in ids]
+        if unknown:
+            raise GraphValidationError(f"Step '{s.id}' depends on unknown step(s): {', '.join(unknown)}")
+
+
 def _detect_cycles(steps: list[Step]) -> None:
+    _check_dependencies(steps)
     adj: dict[str, list[str]] = {s.id: list(s.depends_on) for s in steps}
     WHITE, GRAY, BLACK = 0, 1, 2
     color: dict[str, int] = {sid: WHITE for sid in adj}
@@ -242,21 +251,26 @@ def _break_cycles(steps: list[Step]) -> list[Step]:
 
 
 def topological_sort(steps: list[Step]) -> list[list[Step]]:
-    id_map = {s.id: s for s in steps}
-    in_degree: dict[str, int] = {s.id: len(s.depends_on) for s in steps}
+    """Group steps in layers: each step comes after all of its dependencies.
+
+    Within a layer, steps keep their plan order, so the result does not
+    depend on hashing. Raises ``GraphValidationError`` on a cycle or on a
+    dependency that names no step. A repeated dependency counts once.
+    """
+    _check_dependencies(steps)
+    deps = {s.id: set(s.depends_on) for s in steps}
     layers: list[list[Step]] = []
-    remaining = set(id_map.keys())
+    remaining = list(steps)
+    done: set[str] = set()
 
     while remaining:
-        layer = [sid for sid in remaining if in_degree[sid] == 0]
+        layer = [s for s in remaining if deps[s.id] <= done]
         if not layer:
-            raise GraphValidationError("Unresolvable dependencies (cycle?)")
-        layers.append([id_map[sid] for sid in layer])
-        for sid in layer:
-            remaining.discard(sid)
-            for s in steps:
-                if sid in s.depends_on:
-                    in_degree[s.id] -= 1
+            blocked = ", ".join(s.id for s in remaining)
+            raise GraphValidationError(f"Dependency cycle; steps that cannot run: {blocked}")
+        layers.append(layer)
+        done.update(s.id for s in layer)
+        remaining = [s for s in remaining if s.id not in done]
 
     return layers
 

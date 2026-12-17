@@ -24,6 +24,7 @@ async def execute_graph(
     on_step: StepCallback = None,
     enable_speculation: bool = True,
     budget: RunBudget | None = None,
+    deterministic: bool = False,
 ) -> GraphResult:
     """Run a graph and collect the results.
 
@@ -33,6 +34,14 @@ async def execute_graph(
     previous layer has finished. In both modes a step never starts before its
     dependencies and runs once.
 
+    ``deterministic=True`` runs one tool call at a time, in a fixed order:
+    the first step in plan order whose dependencies have finished, ``foreach``
+    items in list order, the primary tool and then its alternatives. With
+    ``select="fastest"`` the first alternative that succeeds wins. Tools that
+    return the same output for the same input then give the same calls, the
+    same results and the same callbacks, in the same order, on every run.
+    ``enable_speculation`` is ignored in this mode.
+
     ``budget`` carries the run's limits and counters; without one, the
     default ``Limits`` apply. ``BudgetExceededError`` propagates, after the
     steps still running have been cancelled.
@@ -41,7 +50,7 @@ async def execute_graph(
     results: dict[str, Any] = {}
     step_results: list[StepResult] = []
     budget = budget or RunBudget()
-    async for outcome in _run_steps(graph, tools, results, on_step, enable_speculation, budget):
+    async for outcome in _run_steps(graph, tools, results, on_step, enable_speculation, budget, deterministic):
         step_results.extend(outcome if isinstance(outcome, list) else [outcome])
 
     # Report steps in plan order, whatever order they finished in
@@ -80,10 +89,13 @@ async def execute_graph_stream(
     user_prompt: str,
     enable_speculation: bool = True,
     budget: RunBudget | None = None,
+    deterministic: bool = False,
 ) -> AsyncIterator[StepResult]:
     """Like ``execute_graph``, but yield each step result as it finishes."""
     results: dict[str, Any] = {}
-    async for outcome in _run_steps(graph, tools, results, None, enable_speculation, budget or RunBudget()):
+    async for outcome in _run_steps(
+        graph, tools, results, None, enable_speculation, budget or RunBudget(), deterministic,
+    ):
         for sr in outcome if isinstance(outcome, list) else [outcome]:
             yield sr
 
@@ -97,15 +109,18 @@ async def _run_steps(
     on_step: StepCallback,
     eager: bool,
     budget: RunBudget,
+    sequential: bool = False,
 ) -> AsyncIterator[StepResult | list[StepResult]]:
     """Start each step only after all its dependencies have finished.
 
     Yields the outcome of every step as it finishes (a list for ``foreach``)
     and records it in ``results``. Steps still running when the caller stops
     iterating, or when the surrounding task is cancelled, are cancelled and
-    awaited before this generator returns.
+    awaited before this generator returns. ``sequential`` runs one step at
+    a time, the first ready one in plan order.
     """
-    topological_sort(graph.steps)  # raises GraphValidationError on a cycle
+    topological_sort(graph.steps)  # raises GraphValidationError on a cycle or unknown dependency
+    eager = eager and not sequential
     ids = {s.id for s in graph.steps}
     failed_ids: set[str] = set()
     finished: set[str] = set()
@@ -116,9 +131,11 @@ async def _run_steps(
         while pending or running:
             if eager or not running:
                 ready = [s for s in pending if all(d in finished or d not in ids for d in s.depends_on)]
-                for step in ready:
+                for step in ready[:1] if sequential else ready:
                     pending.remove(step)
-                    task = asyncio.create_task(_execute_step(step, tools, results, failed_ids, budget, on_step))
+                    task = asyncio.create_task(
+                        _execute_step(step, tools, results, failed_ids, budget, on_step, sequential),
+                    )
                     running[task] = step
             if not running:
                 break  # nothing can start: only possible with unknown dependencies
@@ -191,8 +208,13 @@ async def _race_alternatives(
     results: dict[str, Any],
     budget: RunBudget,
     on_step: StepCallback = None,
+    sequential: bool = False,
 ) -> StepResult:
-    """Run the primary tool + all alternatives in parallel, pick winner by select strategy."""
+    """Run the primary tool + all alternatives, pick the winner by select strategy.
+
+    Candidates run in parallel, or one after another in declared order when
+    ``sequential``; then "fastest" means the first one that succeeds.
+    """
     candidates: list[tuple[str, dict[str, Any], ToolSpec]] = []
 
     # Primary
@@ -233,37 +255,46 @@ async def _race_alternatives(
 
     strategy = (step.select or "fastest").lower()
 
-    if strategy == "fastest":
+    if sequential:
+        all_results = []
+        for c in candidates:
+            all_results.append(await _run_candidate(*c))
+            if strategy == "fastest" and all_results[-1].status == StepStatus.SUCCESS:
+                break
+        successes = [r for r in all_results if r.status == StepStatus.SUCCESS]
+        winner = _select(strategy, successes) if successes else all_results[-1 if strategy == "fastest" else 0]
+    elif strategy == "fastest":
         # Return first successful result
         tasks = [asyncio.create_task(_run_candidate(*c)) for c in candidates]
-        winner = None
+        found: StepResult | None = None
         try:
             for coro in asyncio.as_completed(tasks):
                 sr = await coro
                 if sr.status == StepStatus.SUCCESS:
-                    winner = sr
+                    found = sr
                     break
         finally:
             await _cancel_and_wait(tasks)
-        if not winner:
-            # All failed: return last
-            winner = sr
+        # All failed: return the last to finish
+        winner = found or sr
     else:
         # Run all, pick by strategy
         all_results = await _gather_all([_run_candidate(*c) for c in candidates])
         successes = [r for r in all_results if r.status == StepStatus.SUCCESS]
-        if not successes:
-            winner = all_results[0]
-        elif strategy == "shortest":
-            winner = min(successes, key=lambda r: len(str(r.result or "")))
-        elif strategy == "longest":
-            winner = max(successes, key=lambda r: len(str(r.result or "")))
-        else:
-            winner = successes[0]
+        winner = _select(strategy, successes) if successes else all_results[0]
 
-    if on_step and winner:
+    if on_step:
         await on_step(winner)
     return winner
+
+
+def _select(strategy: str, successes: list[StepResult]) -> StepResult:
+    """Pick among successful candidates; ties go to the first in declared order."""
+    if strategy == "shortest":
+        return min(successes, key=lambda r: len(str(r.result or "")))
+    if strategy == "longest":
+        return max(successes, key=lambda r: len(str(r.result or "")))
+    return successes[0]
 
 
 # ── Main step execution ─────────────────────────────────────────────
@@ -275,6 +306,7 @@ async def _execute_step(
     failed_ids: set[str],
     budget: RunBudget,
     on_step: StepCallback = None,
+    sequential: bool = False,
 ) -> StepResult | list[StepResult]:
     # Skip if any dependency failed
     failed_deps = [d for d in step.depends_on if d in failed_ids]
@@ -300,7 +332,7 @@ async def _execute_step(
 
     # DAG branching: race alternatives
     if step.alternatives:
-        return await _race_alternatives(step, tools, results, budget, on_step)
+        return await _race_alternatives(step, tools, results, budget, on_step, sequential)
 
     # Unknown tool
     tool_fn = tools.get(step.tool)
@@ -333,11 +365,13 @@ async def _execute_step(
             if on_step:
                 await on_step(sr)
             return [sr]
-        coros = [
+        if sequential:
+            return [await _run_with_retry(step, tool_fn, {**results, "$item": item}, budget, on_step)
+                    for item in items]
+        return await _gather_all([
             _run_with_retry(step, tool_fn, {**results, "$item": item}, budget, on_step)
             for item in items
-        ]
-        return await _gather_all(coros)
+        ])
 
     return await _run_with_retry(step, tool_fn, results, budget, on_step)
 
