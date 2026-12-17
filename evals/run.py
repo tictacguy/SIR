@@ -1,15 +1,14 @@
 """Run the evaluation and write one JSON line per (task, agent, seed, phase).
 
 Examples:
-    python -m evals.run --provider ollama --model qwen3:8b --agents sir,react,react-par --seeds 3
-    python -m evals.run --provider bedrock --model <model-id> --agents sir,react-par --seeds 5 --fault-rate 0.2
+    python -m evals.run --provider ollama --model qwen3:4b --agents sir,react,react-par --seeds 3
+    python -m evals.run --provider ollama --model qwen3:4b --agents sir,react-par --seeds 5 --fault-rate 0.2
 
 Each seed runs every task twice: ``first`` with the original prompt, then
 ``repeat`` with a paraphrase. Agents ending in ``+mem`` keep one memory file
 per seed, so ``repeat`` measures what the evolutionary memory buys.
 
-Credentials are read from the environment (for Bedrock: AWS_BEARER_TOKEN_BEDROCK
-and AWS_REGION). Nothing is read from .env files.
+Only local models (Ollama) are supported, so a run never costs money.
 """
 
 from __future__ import annotations
@@ -22,19 +21,57 @@ import tempfile
 import time
 from pathlib import Path
 
+import json
+import platform
+import subprocess
+
+from sir.providers.llm import LLMProvider, OllamaProvider
+
 from evals.agents import CountingProvider, RunRecord, run_agent
 from evals.tasks import TASKS, check
 from evals.world import World
 
 
-def make_provider(name: str, model: str):
+def make_provider(name: str, model: str, think: bool = False) -> LLMProvider:
     if name == "ollama":
-        from sir.providers.llm import OllamaProvider
-        return OllamaProvider(model=model)
-    if name == "bedrock":
-        from sir.providers.llm import BedrockProvider
-        return BedrockProvider(model=model)
+        return LocalOllama(model=model, think=think)
     raise SystemExit(f"unknown provider {name!r}")
+
+
+class LocalOllama(OllamaProvider):
+    """Ollama with an explicit switch for the model's thinking mode.
+
+    Thinking models (e.g. qwen3) otherwise spend hundreds of tokens per call on
+    hidden reasoning; the switch makes that an explicit experimental variable.
+    """
+
+    def __init__(self, model: str, think: bool):
+        super().__init__(model=model)
+        self.think = think
+
+    async def generate(self, messages, **kwargs):
+        from ollama import Client
+
+        def _call():
+            resp = Client(host=self.host).chat(model=self.model, messages=messages, think=self.think)
+            self._track_tokens(resp.prompt_eval_count or 0, resp.eval_count or 0)
+            return resp.message.content
+
+        return await asyncio.to_thread(_call)
+
+
+def _metadata(args) -> dict:
+    def git(*cmd):
+        try:
+            return subprocess.run(["git", *cmd], capture_output=True, text=True, check=True).stdout.strip()
+        except Exception:
+            return None
+
+    import sir
+    return {"args": {k: str(v) for k, v in vars(args).items()}, "sir_version": sir.__version__,
+            "git_commit": git("rev-parse", "HEAD"), "git_dirty": bool(git("status", "--porcelain", "--", "sir", "evals")),
+            "python": platform.python_version(), "platform": platform.platform(),
+            "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
 
 
 async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunRecord:
@@ -60,7 +97,7 @@ async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunReco
 
 async def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--provider", required=True, choices=["ollama", "bedrock"])
+    ap.add_argument("--provider", required=True, choices=["ollama"])
     ap.add_argument("--model", required=True)
     ap.add_argument("--agents", default="sir,react,react-par")
     ap.add_argument("--categories", default="", help="comma-separated; empty = all")
@@ -69,14 +106,17 @@ async def main(argv=None) -> None:
     ap.add_argument("--latency", action="store_true", help="simulate per-tool latency")
     ap.add_argument("--timeout", type=float, default=600)
     ap.add_argument("--max-llm-calls", type=int, default=0, help="stop once this many calls were made (0 = no cap)")
+    ap.add_argument("--think", action="store_true", help="enable model thinking (Ollama only)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
     cats = {c for c in args.categories.split(",") if c}
     tasks = [t for t in TASKS if not cats or t.category in cats]
     agents = [a for a in args.agents.split(",") if a]
-    inner = make_provider(args.provider, args.model)
+    inner = make_provider(args.provider, args.model, args.think)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    meta_path = args.out.with_suffix(args.out.suffix + ".meta.json")
+    meta_path.write_text(json.dumps(_metadata(args), indent=2))
 
     total_calls = 0
     with args.out.open("a") as fh, tempfile.TemporaryDirectory() as tmp:
