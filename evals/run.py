@@ -32,9 +32,9 @@ from evals.tasks import TASKS, check
 from evals.world import World
 
 
-def make_provider(name: str, model: str, think: bool = False) -> LLMProvider:
+def make_provider(name: str, model: str, think: bool = False, request_timeout: float = 300) -> LLMProvider:
     if name == "ollama":
-        return LocalOllama(model=model, think=think)
+        return LocalOllama(model=model, think=think, request_timeout=request_timeout)
     raise SystemExit(f"unknown provider {name!r}")
 
 
@@ -45,15 +45,18 @@ class LocalOllama(OllamaProvider):
     hidden reasoning; the switch makes that an explicit experimental variable.
     """
 
-    def __init__(self, model: str, think: bool):
+    def __init__(self, model: str, think: bool, request_timeout: float = 300):
         super().__init__(model=model)
         self.think = think
+        # Timeout on the HTTP request itself: cancelling the asyncio task alone
+        # would leave the request running and queue every later call behind it.
+        self.request_timeout = request_timeout
 
     async def generate(self, messages, **kwargs):
         from ollama import Client
 
         def _call():
-            resp = Client(host=self.host).chat(model=self.model, messages=messages, think=self.think)
+            resp = Client(host=self.host, timeout=self.request_timeout).chat(model=self.model, messages=messages, think=self.think)
             self._track_tokens(resp.prompt_eval_count or 0, resp.eval_count or 0)
             return resp.message.content
 
@@ -81,9 +84,7 @@ async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunReco
     start = time.perf_counter()
     answer, error = None, None
     try:
-        answer = await asyncio.wait_for(
-            run_agent(agent, provider, prompt, world.tools(task.tools), memory_path),
-            timeout=args.timeout)
+        answer = await run_agent(agent, provider, prompt, world.tools(task.tools), memory_path)
     except Exception as e:
         error = f"{type(e).__name__}: {e}"[:300]
     return RunRecord(
@@ -104,7 +105,7 @@ async def main(argv=None) -> None:
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--fault-rate", type=float, default=0.0)
     ap.add_argument("--latency", action="store_true", help="simulate per-tool latency")
-    ap.add_argument("--timeout", type=float, default=600)
+    ap.add_argument("--timeout", type=float, default=300, help="seconds allowed for each LLM request")
     ap.add_argument("--max-llm-calls", type=int, default=0, help="stop once this many calls were made (0 = no cap)")
     ap.add_argument("--think", action="store_true", help="enable model thinking (Ollama only)")
     ap.add_argument("--out", type=Path, required=True)
@@ -113,7 +114,7 @@ async def main(argv=None) -> None:
     cats = {c for c in args.categories.split(",") if c}
     tasks = [t for t in TASKS if not cats or t.category in cats]
     agents = [a for a in args.agents.split(",") if a]
-    inner = make_provider(args.provider, args.model, args.think)
+    inner = make_provider(args.provider, args.model, args.think, request_timeout=args.timeout)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     meta_path = args.out.with_suffix(args.out.suffix + ".meta.json")
     meta_path.write_text(json.dumps(_metadata(args), indent=2))
