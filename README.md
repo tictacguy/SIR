@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/tictacguy/SIRAgent/main/docs/static/logo.png" alt="SIR Logo" width="200">
 </p>
 
-<h1 align="center">SIR — Single-Input-Reasoning</h1>
+<h1 align="center">SIR: Single-Input-Reasoning</h1>
 
 <p align="center">
   <strong>One LLM call. Full action graph. Evolutionary memory.</strong>
@@ -12,6 +12,7 @@
   <a href="https://pypi.org/project/sir-agent/"><img src="https://img.shields.io/pypi/v/sir-agent" alt="PyPI"></a>
   <a href="https://pypi.org/project/sir-agent/"><img src="https://img.shields.io/pypi/pyversions/sir-agent" alt="Python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License"></a>
+  <a href="https://tictacguy.github.io/SIRAgent/"><img src="https://img.shields.io/badge/website-tictacguy.github.io%2FSIRAgent-informational" alt="Website"></a>
 </p>
 
 ---
@@ -71,19 +72,25 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 ## Installation
 
 ```bash
-pip install sir-agent              # core only
-pip install sir-agent[ollama]      # + Ollama support
-pip install sir-agent[openai]      # + OpenAI support
-pip install sir-agent[claude]      # + Anthropic Claude support
-pip install sir-agent[gemini]      # + Google Gemini support
-pip install sir-agent[bedrock]     # + AWS Bedrock support
-pip install sir-agent[openrouter]  # + OpenRouter support
-pip install sir-agent[perplexity]  # + Perplexity support
-pip install sir-agent[mistral]     # + Mistral support
-pip install sir-agent[all]         # everything
+pip install sir-agent                # core only
+pip install 'sir-agent[ollama]'      # + Ollama support
+pip install 'sir-agent[openai]'      # + OpenAI support
+pip install 'sir-agent[claude]'      # + Anthropic Claude support
+pip install 'sir-agent[gemini]'      # + Google Gemini support
+pip install 'sir-agent[bedrock]'     # + AWS Bedrock support
+pip install 'sir-agent[openrouter]'  # + OpenRouter support
+pip install 'sir-agent[perplexity]'  # + Perplexity support
+pip install 'sir-agent[mistral]'     # + Mistral support
+pip install 'sir-agent[all]'         # everything
 ```
 
-Requires Python 3.10+.
+Requires Python 3.10+. Quote the extras as shown, otherwise shells like zsh treat the brackets as a glob pattern.
+
+To try changes on `main` that are not on PyPI yet, install straight from the repository:
+
+```bash
+pip install 'sir-agent @ git+https://github.com/tictacguy/SIRAgent'
+```
 
 ## Quick Start
 
@@ -141,7 +148,7 @@ sir.run(prompt, tools)
   <img src="https://raw.githubusercontent.com/tictacguy/SIRAgent/main/docs/static/plots/benchmark_overview.png" alt="Benchmark Overview" width="100%">
 </p>
 
-### SIR-Agent vs Chain-of-Tools
+### SIR vs Chain-of-Tools
 
 SIR adaptively selects only the tools needed. Chain-of-Tools uses a hardcoded pipeline with unnecessary steps.
 
@@ -187,7 +194,7 @@ While the current layer executes, SIR speculatively launches steps from the next
 
 When a task requires understanding, analysis, or synthesis of tool results, SIR automatically activates a reasoning pass. After all tools execute, their results are injected back into the same conversation and the LLM produces a final reasoned answer. The LLM decides during planning whether reasoning is needed (via the `nr` flag in the DAG). For pure data pipelines (fetch, transform, translate), no reasoning pass is triggered and SIR stays at 1 LLM call.
 
-As a fallback, SIR includes a lightweight heuristic that detects reasoning intent in the prompt. This is critical for smaller local models (7B-14B parameters) that may not reliably set the `nr` flag. The heuristic ensures that prompts like "explain", "summarize in your own words", or "what is the sentiment" always trigger the reasoning pass, regardless of model capability. This makes SIR production-ready across the full spectrum of LLMs — from local quantized models to frontier APIs.
+As a fallback, SIR includes a lightweight heuristic that detects reasoning intent in the prompt. This is critical for smaller local models (7B-14B parameters) that may not reliably set the `nr` flag. The heuristic ensures that prompts like "explain", "summarize in your own words", or "what is the sentiment" always trigger the reasoning pass, regardless of model capability. This makes SIR production-ready across the full spectrum of LLMs, from local quantized models to frontier APIs.
 
 ### DAG Branching (Multi-Path)
 
@@ -558,4 +565,4 @@ The following features are under active development.
 
 ## License
 
-AGPL-3.0 -- See [LICENSE](LICENSE) for details.
+SIR is released under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See [LICENSE](LICENSE) for the full text.
