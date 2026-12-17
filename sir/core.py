@@ -11,10 +11,11 @@ from typing import Any, AsyncIterator
 from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
 from sir.errors import BudgetExceededError, CompiledDAGError, GraphValidationError, ProviderError, SIRError
-from sir.graph import graph_tools, parse_graph, validate_graph
+from sir.graph import graph_tools, parse_graph, topological_sort, validate_graph
 from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
 from sir.limits import Limits, RunBudget
 from sir.log import event, failure, run_context
+from sir.tracing import span
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
@@ -85,13 +86,15 @@ class SIR:
 
     async def arun(self, prompt: str, tools: list[ToolSpec], **kwargs: Any) -> GraphResult:
         """Plan and run a task. Raises ``BudgetExceededError`` if a budget in ``limits`` runs out."""
-        with run_context() as run_id:
+        with run_context() as run_id, span("sir.run", **{"sir.run_id": run_id}) as run_span:
             budget = RunBudget(self.limits)
             try:
                 result = await self._arun(prompt, tools, budget, **kwargs)
             except Exception as exc:
                 _log_run_failed(exc, budget)
+                run_span.set_attributes(_usage_attributes(budget))
                 raise
+            run_span.set_attributes(_usage_attributes(budget))
             return _finish_run(result, budget, run_id)
 
     async def _arun(self, prompt: str, tools: list[ToolSpec], budget: RunBudget, **kwargs: Any) -> GraphResult:
@@ -136,15 +139,17 @@ class SIR:
         result.optimizations_applied = optimizations
 
         # 6. Self-healing: repair failed branches
-        if self.enable_healing:
-            result = await self._heal(result, graph, tools, budget, **kwargs)
+        if self.enable_healing and any(sr.status == StepStatus.FAILED for sr in result.steps):
+            with span("sir.heal"):
+                result = await self._heal(result, graph, tools, budget, **kwargs)
 
         # 7. Reasoning pass: LLM decides via nr, with heuristic fallback
         should_reason = graph.needs_reasoning
         if not should_reason and self.enable_reasoning and result.steps:
             should_reason = self._heuristic_needs_reasoning(prompt)
         if should_reason and result.steps:
-            reasoning = await self._reasoning_pass(messages, result, budget)
+            with span("sir.reasoning"):
+                reasoning = await self._reasoning_pass(messages, result, budget)
             if reasoning:
                 self._last_reasoning = reasoning
                 result.reasoning = reasoning
@@ -224,7 +229,8 @@ class SIR:
             total_duration_ms=(time.perf_counter() - t0) * 1000,
         )
         if self.enable_reasoning and all_steps and (graph.needs_reasoning or self._heuristic_needs_reasoning(prompt)):
-            reasoning = await self._reasoning_pass(messages, temp_result, budget)
+            with span("sir.reasoning"):
+                reasoning = await self._reasoning_pass(messages, temp_result, budget)
             if reasoning:
                 self._last_reasoning = reasoning
                 final = reasoning
@@ -485,6 +491,14 @@ class SIR:
         if max_steps is not None and len(compiled.graph.steps) > max_steps:
             raise CompiledDAGError(f"Compiled DAG has {len(compiled.graph.steps)} steps, max_steps is {max_steps}")
 
+        # The file is untrusted: reject, do not repair, what validation would fix
+        ids = [s.id for s in compiled.graph.steps]
+        if len(ids) != len(set(ids)):
+            raise CompiledDAGError("Compiled DAG has duplicate step ids")
+        try:
+            topological_sort(compiled.graph.steps)
+        except GraphValidationError as exc:
+            raise CompiledDAGError(f"Compiled DAG is not a valid graph: {exc}") from exc
         undeclared = graph_tools(compiled.graph) - allowed
         if undeclared:
             raise CompiledDAGError(f"Compiled DAG uses tools it does not declare: {sorted(undeclared)}")
@@ -495,7 +509,7 @@ class SIR:
         # Only the declared tools are reachable, even if more were passed
         tool_map = {name: provided[name] for name in allowed}
 
-        with run_context() as run_id:
+        with run_context() as run_id, span("sir.run", **{"sir.run_id": run_id, "sir.compiled": True}) as run_span:
             try:
                 result = await execute_graph(
                     compiled.graph, tool_map, compiled.prompt,
@@ -505,7 +519,9 @@ class SIR:
                 )
             except Exception as exc:
                 _log_run_failed(exc, budget)
+                run_span.set_attributes(_usage_attributes(budget))
                 raise
+            run_span.set_attributes(_usage_attributes(budget))
             return _finish_run(result, budget, run_id)
 
     async def _llm(self, budget: RunBudget, messages: list[dict[str, str]], *,
@@ -517,16 +533,19 @@ class SIR:
         """
         budget.charge_llm_call()
         timeout = self.limits.llm_timeout
-        call = self.provider.generate(messages, timeout=timeout, json_mode=json_mode, **kwargs)
-        t0 = time.perf_counter()
-        try:
-            raw = await (asyncio.wait_for(call, timeout) if timeout else call)
-        except asyncio.TimeoutError:
-            raise TimeoutError(f"LLM request timed out after {timeout:g} s") from None
-        finally:
-            elapsed_ms = (time.perf_counter() - t0) * 1000
-            budget.llm_ms += elapsed_ms
-        input_tokens, output_tokens = self.provider.last_input_tokens, self.provider.last_output_tokens
+        with span("sir.llm", **{"sir.llm.json_mode": json_mode}) as llm_span:
+            call = self.provider.generate(messages, timeout=timeout, json_mode=json_mode, **kwargs)
+            t0 = time.perf_counter()
+            try:
+                raw = await (asyncio.wait_for(call, timeout) if timeout else call)
+            except asyncio.TimeoutError:
+                raise TimeoutError(f"LLM request timed out after {timeout:g} s") from None
+            finally:
+                elapsed_ms = (time.perf_counter() - t0) * 1000
+                budget.llm_ms += elapsed_ms
+            input_tokens, output_tokens = self.provider.last_input_tokens, self.provider.last_output_tokens
+            llm_span.set_attributes({"gen_ai.usage.input_tokens": input_tokens,
+                                     "gen_ai.usage.output_tokens": output_tokens})
         event("llm.call", "LLM call: %d input, %d output tokens, %.0f ms",
               input_tokens, output_tokens, elapsed_ms, level=logging.DEBUG,
               input_tokens=input_tokens, output_tokens=output_tokens, duration_ms=round(elapsed_ms, 3))
@@ -540,8 +559,13 @@ class SIR:
         ``GraphValidationError`` if it returned output that is not a valid graph,
         ``BudgetExceededError`` as soon as a budget runs out.
         """
+        with span("sir.plan") as plan_span:
+            return await self._plan_attempts(messages, tool_names, budget, plan_span, **kwargs)
+
+    async def _plan_attempts(self, messages, tool_names, budget: RunBudget, plan_span: Any, **kwargs):
         last_err: SIRError | None = None
         for attempt in range(max(self.llm_retries, 0) + 1):
+            plan_span.set_attribute("sir.plan.attempts", attempt + 1)
             try:
                 raw = await self._llm(budget, messages, **kwargs)
             except BudgetExceededError:
@@ -554,6 +578,7 @@ class SIR:
                 try:
                     graph = parse_graph(raw)
                     validate_graph(graph, tool_names, max_steps=self.limits.max_steps)
+                    plan_span.set_attribute("sir.plan.steps", len(graph.steps))
                     return graph
                 except GraphValidationError as exc:
                     last_err = exc
@@ -583,3 +608,7 @@ def _finish_run(result: GraphResult, budget: RunBudget, run_id: str) -> GraphRes
 
 def _log_run_failed(exc: Exception, budget: RunBudget) -> None:
     failure("run.failed", "Run failed", error=exc, **budget.usage().model_dump())
+
+
+def _usage_attributes(budget: RunBudget) -> dict[str, Any]:
+    return {f"sir.usage.{key}": value for key, value in budget.usage().model_dump().items()}

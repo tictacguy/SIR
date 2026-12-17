@@ -37,6 +37,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Configuration](#configuration)
 - [Limits and Budgets](#limits-and-budgets)
 - [Usage and Logging](#usage-and-logging)
+- [Tracing and Replay](#tracing-and-replay)
 - [Errors](#errors)
 - [CLI](#cli)
 - [Web Dashboard](#web-dashboard)
@@ -551,6 +552,40 @@ logging.getLogger("sir").setLevel(logging.INFO)
 ```
 
 Records at INFO and above carry metadata only: ids, tool names, counts, durations and error types. Content that can include user data is logged only at DEBUG: the start of the reasoning answer, and the error messages, which can quote tool output, model output or the prompt. Each failure event has a `<event>.detail` record at DEBUG with the message in `error`. Turn on DEBUG for the `sir` logger only where its records may hold the data your tools handle.
+
+## Tracing and Replay
+
+### OpenTelemetry
+
+With the `otel` extra installed and an OpenTelemetry SDK configured in your application, SIR reports spans under the tracer `sir`:
+
+```bash
+pip install 'sir-agent[otel]'
+```
+
+| Span | Attributes |
+|---|---|
+| `sir.run` | `sir.run_id`, `sir.compiled` for `run_compiled`, and the usage at the end (`sir.usage.llm_calls`, `sir.usage.input_tokens`, ...) |
+| `sir.plan` | `sir.plan.attempts`, `sir.plan.steps` |
+| `sir.llm` | `sir.llm.json_mode`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` |
+| `sir.step` | `sir.step.id`, `sir.step.tool`, `sir.step.status` (or `sir.step.items` and `sir.step.failed_items` for `foreach`) |
+| `sir.tool` | `sir.tool.name` |
+| `sir.heal`, `sir.reasoning` | none |
+
+A failed span has status ERROR and `error.type`, without the exception message. Like log records at INFO, spans never carry prompts, model output, tool arguments or tool results. Without the extra or without an SDK, nothing is recorded. `arun_stream` reports the inner spans but no `sir.run` span.
+
+### Replay
+
+A replay runs a compiled `.sirx` graph again with the tool outputs of a recorded run: no LLM call, and no call to the real tools. Use it to see how a plan behaves on the data of a past run, for example after a failure.
+
+```bash
+sir run-compiled plan.sirx --tools tools.py --record run.json   # or: sir run "..." --tools tools.py --record run.json
+sir replay plan.sirx run.json --tools tools.py
+```
+
+From Python, `sir.replay.save_recording(result, "run.json")` writes the recording and `await sir.replay.replay("plan.sirx", tools, "run.json")` returns the replayed result and the differences from the recording. `sir replay` exits with 1 if there are differences.
+
+Both files are treated as untrusted input. The `.sirx` file is decoded as data (msgpack) and checked: schema, step limit, unique ids, no cycles, and only tools that it declares and that you pass with `--tools`. The recording is JSON checked against the `GraphResult` schema. Each call is answered from the recording only if a tool you passed has that name, and its arguments pass the usual validation. A recording holds your tools' results: keep it like the data your tools return.
 
 ## Errors
 

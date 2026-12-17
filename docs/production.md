@@ -18,6 +18,8 @@ Points to check before SIR runs unattended or for other people. Each one links t
 
 - [ ] Read `GraphResult.usage` (LLM calls, tokens, time in LLM and tools) and record it with your own metrics. See [Results](reference/results.md).
 - [ ] Send the `sir` logger to your log collector, with `JsonFormatter` if it reads JSON lines. Every record carries the run id (`sir_run_id`), which is also in `GraphResult.run_id`. See [Logging](reference/logging.md).
+- [ ] If you use OpenTelemetry, install the `otel` extra: SIR then reports spans for runs, planning, LLM calls, steps and tool calls, with metadata only. See [Tracing](reference/tracing.md).
+- [ ] To investigate a failed run of a compiled plan, record it (`sir run-compiled ... --record`) and replay it offline with `sir replay`. See [Replay](reference/replay.md).
 - [ ] Keep the `sir` logger at INFO or above in production. At that level records carry metadata only. At DEBUG they can contain error messages and model output, which can include data from your tools and prompts.
 
 ## Tool design

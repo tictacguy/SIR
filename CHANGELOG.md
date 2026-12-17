@@ -11,6 +11,8 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - Tool arguments are checked against the function signature before each call: missing and unknown parameters, and values of the wrong basic type. A failed check fails the step with `ToolArgumentError` (exported from `sir`), without calling the tool or retrying. `ToolSpec.validate_args` runs the same check. See "Tool Arguments and Allowed Tools" in the README.
 - `Limits` (exported from `sir`), passed as `SIR(limits=...)` and `run_compiled(..., limits=...)`: timeouts per LLM request and per tool call, a maximum plan size, a maximum number of concurrent tool calls, and per-run budgets of LLM calls, tokens and tool calls. Exceeding a budget raises `BudgetExceededError` and cancels the steps still running. See "Limits and Budgets" in the README.
 - Deterministic mode: `SIR(deterministic=True)`, and the `deterministic` argument of `run_compiled`, `execute_graph` and `execute_graph_stream`, run one tool call at a time in a fixed order, so the same plan and tools give the same calls and results on every run. See "Deterministic Runs" in the README.
+- Optional OpenTelemetry spans for runs, planning, LLM calls, steps and tool calls, with metadata only. Install the `otel` extra and configure an SDK. See "Tracing and Replay" in the README.
+- `sir replay`: runs a compiled `.sirx` graph with the tool outputs of a recorded run, without LLM or real tool calls, and lists the differences. `sir run` and `sir run-compiled` take `--record` to save a run. The same from Python with `sir.replay`.
 - An API reference generated from the docstrings, and a production checklist, published on the website next to the existing landing page. The `docs` extra installs what is needed to build them (`mkdocs build --strict`).
 - Runnable examples in `examples/` (basic run, memory, federation, compiled graphs) that work offline with a scripted provider. CI runs them.
 - Property-based tests (hypothesis) for graph handling: validation of random plans, topological order, reference resolution, and deterministic runs under random timings and hash seeds.
@@ -19,6 +21,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - An offline test suite in `tests/` that uses a scripted fake provider, so it needs no network access or API keys. Run it with `pip install -e '.[dev]'` and `pytest`.
 
 ### Security
+- `.sirx` files are treated as untrusted input: decoding errors and invalid contents raise `CompiledDAGError` instead of other exceptions, and `run_compiled` refuses graphs with duplicate step ids, cycles or dependencies on missing steps instead of running them.
 - Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
 - A self-healing repair graph can no longer replace steps that did not fail. Before, a repair could reuse the id of a step that had succeeded and overwrite its result with a new call. Steps that try this are now dropped.
 - Failure notes stored in the evolutionary memory are cut to 100 characters on every path.
