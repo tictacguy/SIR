@@ -105,7 +105,7 @@ class SIR:
 
         self._last_graph = graph
 
-        # 5. Execute with speculative execution
+        # 5. Execute: each step starts once its dependencies have finished
         result = await execute_graph(
             graph, tool_map, prompt,
             enable_speculation=self.enable_speculation,
@@ -161,7 +161,9 @@ class SIR:
         all_steps: list[StepResult] = []
         t0 = time.perf_counter()
 
-        async for step_result in execute_graph_stream(graph, tool_map, prompt):
+        async for step_result in execute_graph_stream(
+            graph, tool_map, prompt, enable_speculation=self.enable_speculation,
+        ):
             all_steps.append(step_result)
             yield step_result
 

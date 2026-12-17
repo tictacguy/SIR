@@ -721,8 +721,8 @@ footer{border-top:1px solid var(--border);padding:40px 0}
 
       <div class="hood-card">
         <div class="hood-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
-        <h4>Speculative Execution</h4>
-        <p>While the current layer runs, SIR pre-launches steps from the next layer whose dependencies are already resolved. If the speculation is valid, the result is kept -- otherwise discarded and re-run. This shaves latency on deep sequential DAGs without sacrificing correctness.</p>
+        <h4>Dependency-Driven Scheduling</h4>
+        <p>Each step starts as soon as the steps it depends on have finished, without waiting for the rest of its layer. A step never starts before its dependencies, and it runs once.</p>
       </div>
 
       <div class="hood-card">
@@ -781,8 +781,8 @@ footer{border-top:1px solid var(--border);padding:40px 0}
  "args":{"entity":"AI"}}],"select":"fastest"}</pre>
       </div>
       <div class="feat">
-        <h4>Speculative execution</h4>
-        <p>Next-layer steps launch early when dependencies resolve ahead of schedule, with no idle wait.</p>
+        <h4>Dependency-driven scheduling</h4>
+        <p>A step starts when its own dependencies finish, not when the whole layer does.</p>
       </div>
       <div class="feat">
         <h4>Token compression</h4>
