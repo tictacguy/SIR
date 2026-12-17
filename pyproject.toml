@@ -55,4 +55,9 @@ sir = "sir.cli:main"
 packages = ["sir"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["venv", "myenv", "test_env", "benchmarks", "examples", "tests", "docs", ".env", "bedrock.py", "dag.md", "test_install.py"]
+only-include = ["sir", "tests", "README.md", "LICENSE", "CHANGELOG.md", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

@@ -1,4 +1,4 @@
-"""SIR CLI — Rich terminal interface."""
+"""SIR CLI: Rich terminal interface."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _build_table(steps: list[StepResult], title: str = "Execution") -> Table:
     for sr in steps:
         icon, style = STATUS_STYLE.get(sr.status, ("?", "yellow"))
         status = Text(f"{icon} {sr.status.value}", style=style)
-        dur = f"{sr.duration_ms:.0f}ms" if sr.duration_ms else "—"
+        dur = f"{sr.duration_ms:.0f}ms" if sr.duration_ms else "-"
         output = str(sr.error or sr.result or "")
         if len(output) > 120:
             output = output[:117] + "..."
@@ -60,7 +60,7 @@ def _load_tools_from_module(module_path: str) -> list[ToolSpec]:
 @click.group()
 @click.version_option(package_name="sir-agent")
 def cli():
-    """SIR — Single-Input-Reasoning CLI"""
+    """SIR: Single-Input-Reasoning CLI"""
 
 
 @cli.command()
@@ -181,7 +181,7 @@ def inspect(memory: str):
         for sr in rec.steps:
             score_style = "red" if sr.score < 3 else "yellow" if sr.score < 6 else "green"
             status = "[red]DEPRECATED[/red]" if sr.deprecated else "[green]active[/green]"
-            notes = "\n".join(sr.notes[-3:]) if sr.notes else "—"
+            notes = "\n".join(sr.notes[-3:]) if sr.notes else "-"
             table.add_row(
                 sr.step.id, sr.step.tool,
                 Text(f"{sr.score:.1f}", style=score_style),
@@ -229,7 +229,7 @@ def compile_cmd(prompt: str, tools: str, output: str, model: str, provider: str,
 @click.argument("sirx_path")
 @click.option("--tools", "-t", required=True, help="Path to Python file with @tool functions")
 def run_compiled_cmd(sirx_path: str, tools: str):
-    """Execute a pre-compiled .sirx DAG — zero LLM calls."""
+    """Execute a pre-compiled .sirx DAG with zero LLM calls."""
     tool_list = _load_tools_from_module(tools)
     if not tool_list:
         console.print("[red]No @tool functions found.[/red]")
@@ -239,7 +239,7 @@ def run_compiled_cmd(sirx_path: str, tools: str):
         result = asyncio.run(SIR.run_compiled(sirx_path, tool_list))
 
     _print_result(result)
-    console.print("[dim]0 LLM calls — pure runtime execution[/dim]")
+    console.print("[dim]0 LLM calls, pure runtime execution[/dim]")
 
 
 @cli.command()

@@ -1,4 +1,4 @@
-"""Async graph executor — parallelism, fan-out, retry, speculative execution, alternative racing."""
+"""Async graph executor: parallelism, fan-out, retry, speculative execution, alternative racing."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sir.tool import ToolSpec
 
 StepCallback = Callable[[StepResult], Awaitable[None]] | None
 
-# Placeholder for speculative execution — used when a dep hasn't finished yet
+# Placeholder for speculative execution, used when a dep hasn't finished yet
 _SPECULATIVE_PLACEHOLDER = "<speculative:pending>"
 
 
@@ -49,7 +49,7 @@ async def execute_graph(
         for sr in layer_results:
             _collect_results(sr, results, failed_ids, step_results)
 
-        # Resolve speculative tasks — check if they can be kept or must be re-run
+        # Resolve speculative tasks: check if they can be kept or must be re-run
         for sid, task in spec_tasks.items():
             task.cancel()
             if task.done() and not task.cancelled():
@@ -154,7 +154,7 @@ async def _speculative_execute(
             status=StepStatus.FAILED, error="Unknown tool",
         )
 
-    # Build speculative args — use real results where available, placeholders otherwise
+    # Build speculative args: use real results where available, placeholders otherwise
     spec_results = {**results}
     for dep in step.depends_on:
         if dep not in spec_results:
@@ -255,7 +255,7 @@ async def _race_alternatives(
                     t.cancel()
                 break
         if not winner:
-            # All failed — return last
+            # All failed: return last
             winner = sr
     else:
         # Run all, pick by strategy
@@ -306,7 +306,7 @@ async def _execute_step(
             await on_step(sr)
         return sr
 
-    # DAG branching — race alternatives
+    # DAG branching: race alternatives
     if step.alternatives:
         return await _race_alternatives(step, tools, results, on_step)
 
