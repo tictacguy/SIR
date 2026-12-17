@@ -79,8 +79,8 @@ python_version = "3.10"
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-# Optional provider SDKs, and msgpack, which ships no type information
-module = ["openai", "anthropic", "boto3", "botocore.*", "msgpack"]
+# Optional provider SDKs and OpenTelemetry, and msgpack, which ships no type information
+module = ["openai", "anthropic", "boto3", "botocore.*", "msgpack", "opentelemetry", "opentelemetry.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
