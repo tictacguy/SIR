@@ -4,7 +4,7 @@
 
 ## Abstract
 
-SIR asks an LLM for a complete graph of tool calls in a single inference and then executes it locally. Earlier measurements of SIR counted LLM calls, tokens and time on five tasks, but never checked whether the answers were correct. This study adds that check. We build a deterministic tool world with 14 tasks whose answers are known, and compare SIR against two ReAct baselines that share the same tools and model: one tool call per turn, and several tool calls per turn. We measure task success with 95% intervals, LLM calls, tokens and wall time over several seeds, and run ablations of SIR's reasoning pass, self-healing, optimizer and evolutionary memory. All runs use a small open model (qwen3:4b) on a laptop, so the findings describe small models and may not transfer to larger ones.
+SIR asks an LLM for a complete graph of tool calls in a single inference and then executes it locally. Earlier measurements of SIR counted LLM calls, tokens and time on five tasks, but never checked whether the answers were correct. This study adds that check. We build a deterministic tool world with 14 tasks whose answers are known, and compare SIR against two ReAct baselines that share the same tools and model: one tool call per turn, and several tool calls per turn. We measure task success with 95% intervals, LLM calls, tokens and wall time over several seeds, and run ablations of SIR's reasoning pass, self-healing, optimizer and evolutionary memory. All runs use a small open model (qwen2.5:3b) on a laptop, so the findings describe small models and may not transfer to larger ones. Building the evaluation also exposed four defects in SIR itself, which we report and fix before measuring the fixed version.
 
 *(Findings: to be written from the data.)*
 
@@ -54,17 +54,31 @@ All agents receive the same tool descriptions and talk to the model through the 
 - **react**: ReAct with one tool call per turn and the tool result fed back as an observation, at most 12 turns.
 - **react-par**: the same loop, but a turn may request several tool calls, which run concurrently. This is the closest prompt-level analogue of native parallel function calling and is the stronger baseline.
 
-Ablations, run in a second phase: SIR without the reasoning pass, without self-healing, and without the optimizer and speculative execution.
+Ablations, run in a second phase on the fixed code (section 3.6): SIR without the reasoning pass, without self-healing, without the optimizer, and with layer-by-layer scheduling instead of starting each step as soon as its own dependencies finish.
 
 ### 3.4 Protocol
 
 Each seed runs every task twice: first with the original prompt, then with the paraphrase. Sampling randomness comes from the model, so seeds are repeated runs rather than different task sets. Runs whose failure was caused by the LLM server (timeouts, connection errors) are discarded and repeated; failures caused by the agent are kept.
 
+The number of seeds was planned as 3 for every agent. For SIR 0.0.4 (phase A1) we stopped after one seed: it solved 0 of 28 runs, a 95% Wilson interval of [0, 12.1%], so more seeds of the same code would only narrow an interval that already answers the question, at a cost of shared GPU time. The ReAct baselines run on all 3 seeds. The change is logged with its time in `NOTES.md` next to the results.
+
 ### 3.5 Setup
 
-- Model: qwen3:4b served by Ollama 0.40.21 on an Apple M4 laptop with 16 GB of memory, thinking mode off.
+- Model: qwen2.5:3b (instruct, Q4_K_M, 1.9 GB) served by Ollama 0.40.21 on an Apple M4 laptop with 16 GB of memory. We first tried qwen3:4b with thinking mode off; it still wrote 1,300 to 5,500 tokens of reasoning inline per call (100 to 380 s each), which made a full run infeasible and polluted the JSON the agents had to parse, so we dropped it.
+- Output cap: every call is limited to the agent's `max_tokens` (4096 for SIR, 1024 for ReAct) through Ollama's `num_predict`. Without it, one call fell into an endless repetition and passed 5,400 tokens before the request timeout. SIR's own Ollama provider ignored `max_tokens` at the time (defect 3 below), so the cap is applied by the evaluation runner for all agents alike.
 - Other projects used the same Ollama server during the runs. Success, calls and tokens do not depend on load; wall time does, so each record stores the one-minute load average, and latency claims are limited to runs repeated with the machine otherwise idle.
-- Reproduction: `evals/results/2026-12-17-phase-a/run-a1.sh`. The arguments, git commit and versions of each start are in the `.meta.json` file next to the results.
+- Reproduction: `evals/results/2026-12-17-phase-a/run-a1.sh` (first launch) and `run-night.sh` (the rest of A1 and phase A2). The arguments, git commit and versions of each start are in the `.meta.json` file next to the results, and `NOTES.md` records every interruption and change of plan.
+
+### 3.6 Code versions, and defects found while building the evaluation
+
+Phase A1 measures SIR as released in 0.0.4 (commit 05ebcb2). While writing the harness and the tests around it we found four defects in that code. Each one has a public issue, a regression test that fails on 0.0.4, and a fix under review:
+
+1. **The planner parser picked JSON fragments out of the model's reasoning** instead of the final graph, when a model wrote text before its answer (#14, fix #15).
+2. **Speculative execution ran steps before their dependencies and then ran them again** (#35, fix #36). A step whose dependency was ordering-only started while that dependency was still running, even if it then failed; its result was discarded and the step ran a second time. With side-effecting tools this means repeated and out-of-order actions. The fix replaces speculation with dependency-driven scheduling.
+3. **Providers ignored the output cap** (#34, fix #39): the Ollama and OpenAI-compatible providers did not pass `max_tokens` to the server.
+4. **The optimizer dropped the planner's request for a reasoning pass** (#37, fix #38). With the optimizer on, which is the default, `nr: true` was lost, and the reasoning pass ran only when a keyword heuristic matched the prompt.
+
+Defect 4 matters for interpretation. In A1, SIR's reasoning pass was effectively off for most prompts, so A1 SIR numbers are not valid for any comparison that depends on reasoning, nor as an optimizer ablation. They remain valid for planning success, LLM calls and tokens. Phase A2 runs from branch `research/phase-a2`, which is 0.0.4 plus fixes 1, 2 and 4, plus typed errors and tool argument validation (#32, #33). All A2 runs started after every fix was in place.
 
 ## 4. Results
 
