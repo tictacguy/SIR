@@ -66,5 +66,5 @@ Reading: the shape of the plan explains part of A2's failure, all of it on singl
 - sir: 0/84 = 0.0% [0.0, 4.4], as without faults in A2 (0/84). With no plan getting through, the faults have nothing to act on.
 - react: 49/84 = 58.3% [47.7, 68.3]; without faults (A1) 63/84 = 75.0% [64.8, 83.0].
 - react-par: 49/84 = 58.3% [47.7, 68.3]; without faults (A1) 65/84 = 77.4% [67.4, 85.0].
-- Injected faults per run, mean over the first phrasing: react 1.05, react-par 1.29. Single-tool tasks drop from 12/12 to 8/12 for both ReAct agents: one failed call with no retry ends the task.
+- Injected faults per run, mean over the first phrasing: react 1.05, react-par 1.29. Single-tool tasks drop from 12/12 to 8/12 for both ReAct agents (cause not yet analysed).
 - Caveat on the react comparison: the fault-free figures come from A1 (harness at 1b9e6af with local changes), the faulted ones from A2 (179a8fe). The harness differs in the ablation table and in an output cap of 4096 tokens per LLM call added in A2; the ReAct agent code is the same. A2 ran no fault-free ReAct runs. The intervals overlap, so the drop is a direction, not a measured size.
