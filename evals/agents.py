@@ -92,15 +92,51 @@ def _tools_json(tools: list[ToolSpec]) -> str:
                       separators=(",", ":"))
 
 
+def _iter_json_objects(text: str):
+    """Yield every top-level JSON object in ``text``, ignoring braces inside strings."""
+    depth, start, in_string, escaped = 0, None, False, False
+    for i, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"' and depth > 0:
+            in_string = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0 and start is not None:
+                try:
+                    obj = json.loads(text[start:i + 1])
+                except json.JSONDecodeError:
+                    obj = None
+                if isinstance(obj, dict):
+                    yield obj
+                start = None
+
+
 def _parse_json(raw: str) -> dict | None:
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        obj = json.loads(raw[start:end + 1])
-    except json.JSONDecodeError:
-        return None
-    return obj if isinstance(obj, dict) else None
+    """Return the ReAct action in a model reply, tolerating reasoning and prose.
+
+    Same rules as the fixed SIR graph parser (PR #15): text up to the last
+    ``</think>`` is dropped, braces inside strings are ignored, and the last object
+    that looks like an action wins. The scanner is copied here on purpose, so the
+    baseline does not depend on the version of SIR under test.
+    """
+    if "</think>" in raw:
+        raw = raw.rsplit("</think>", 1)[1]
+    objects = list(_iter_json_objects(raw))
+    actions = [o for o in objects if {"action", "actions", "final_answer"} & o.keys()]
+    if actions:
+        return actions[-1]
+    return objects[0] if objects else None
 
 
 async def _call_tool(tool_map: dict[str, ToolSpec], name: str, args: Any) -> str:

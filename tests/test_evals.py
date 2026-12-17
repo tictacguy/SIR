@@ -166,3 +166,13 @@ def test_runner_waits_for_pause_file_and_power(monkeypatch, tmp_path):
     asyncio.run(run.wait_until_allowed(args))
     assert sleeps  # it waited at least once
     assert not pause.exists()
+
+
+def test_react_parser_ignores_reasoning_and_prose():
+    from evals.agents import _parse_json
+
+    raw = ('I will call {"employee": "alice"} first, see {"action": "get_salary"} draft.\n</think>\n'
+           'Sure: {"thought": "t", "action": "get_office", "args": {"employee": "a}b"}} ok')
+    assert _parse_json(raw) == {"thought": "t", "action": "get_office", "args": {"employee": "a}b"}}
+    assert _parse_json('{"final_answer": "42"}') == {"final_answer": "42"}
+    assert _parse_json("no json here") is None

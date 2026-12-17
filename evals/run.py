@@ -62,7 +62,9 @@ class LocalOllama(OllamaProvider):
         from ollama import Client
 
         def _call():
-            resp = Client(host=self.host, timeout=self.request_timeout).chat(model=self.model, messages=messages, think=self.think)
+            extra = {"think": True} if self.think else {}
+            resp = Client(host=self.host, timeout=self.request_timeout).chat(
+                model=self.model, messages=messages, **extra)
             self._track_tokens(resp.prompt_eval_count or 0, resp.eval_count or 0)
             return resp.message.content
 
