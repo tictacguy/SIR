@@ -36,6 +36,16 @@ class ProviderError(SIRError):
     """
 
 
+class ToolArgumentError(SIRError, TypeError):
+    """Arguments for a tool do not match its signature.
+
+    Raised by ``ToolSpec.__call__`` before the tool function runs: a required
+    parameter is missing, a parameter is unknown, or a value has the wrong
+    basic type. During a run it is not propagated: the step is marked as
+    failed with this message, without retries, and self-healing may repair it.
+    """
+
+
 class CompiledDAGError(SIRError, ValueError):
     """A compiled ``.sirx`` DAG cannot be loaded or run.
 

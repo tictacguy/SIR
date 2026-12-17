@@ -310,6 +310,13 @@ Supports both `$sN.result` references and inline arrays:
 {"id":"s1","t":"unreliable_api","a":{"url":"..."},"r":3}
 ```
 
+### Tool Arguments and Allowed Tools
+Before a tool runs, SIR checks the arguments against the function signature: required parameters must be present, unknown parameters are rejected unless the function takes `**kwargs`, and parameters annotated as `str`, `int`, `float`, `bool`, `list` or `dict` must have a value of that type. An `int` passed to a `float` parameter becomes a float, and a number passed to a `str` parameter becomes its string form. Parameters with other annotations (`Any`, `Optional[...]`, unions, custom classes) or none are not checked.
+
+A failed check marks the step as failed with a `ToolArgumentError` message, without calling the tool and without retries, so self-healing can repair it. You can run the same check yourself with `my_tool.validate_args({...})`.
+
+Only the tools passed to `run` can be called, by the plan, by alternatives and by self-healing. A `.sirx` file records the tools its graph uses, and `run_compiled` refuses a file whose graph calls any other tool.
+
 ## Cross-Agent DAG Federation
 
 Multiple SIR instances collaborate on a single distributed DAG. The parent agent sees child agents as regular `delegate_<name>` tools. During planning, the LLM delegates sub-tasks to specialised agents whose results flow back into the parent graph via normal `$sN.result` references.
@@ -461,7 +468,8 @@ Every exception SIR raises on purpose derives from `SIRError`, and all of them c
 | `PlanningError` | The planner did not produce a usable graph. Base class of `GraphValidationError`. |
 | `GraphValidationError` | After all `llm_retries`, the last model output was not a valid graph: no JSON object, only unknown tools, wrong field types, or a cycle that cannot be repaired. Still importable from `sir.graph`. |
 | `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
-| `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
+| `ToolArgumentError` | Arguments for a tool do not match its signature. During a run it is recorded on the failed step, not raised. Also a `TypeError`. |
+| `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, its graph calls a tool it does not declare, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
 
 Failing tools do not raise. The step is marked `StepStatus.FAILED` with the error message, self-healing may repair it, and the run returns a `GraphResult`. Failures of the reasoning pass and of self-healing are logged as warnings and the run continues with the tool results.
 
