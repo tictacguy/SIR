@@ -64,6 +64,9 @@ class RunRecord:
     tool_faults: int
     error: str | None = None
     load1: float | None = None  # 1-minute load average at the start of the run
+    started_at: str | None = None  # UTC, ISO 8601
+    finished_at: str | None = None  # UTC, ISO 8601
+    ollama_loaded: list[str] | None = None  # models resident in Ollama when the run started
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
