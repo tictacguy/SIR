@@ -12,11 +12,11 @@ from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
 from sir.errors import CompiledDAGError, GraphValidationError, ProviderError, SIRError
 from sir.graph import graph_tools, parse_graph, validate_graph
-from sir.healing import compile_heal_prompt, merge_healed_results
+from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
-from sir.prompt import compile_prompt
+from sir.prompt import compile_prompt, fence_tool_data
 from sir.providers.llm import LLMProvider, OllamaProvider
 from sir.tool import ToolSpec
 
@@ -258,10 +258,8 @@ class SIR:
                 val = val[:1800] + "\n...[truncated]"
             results_compact[sr.step_id] = val
 
-        # Build the injection message
-        results_text = "\n".join(
-            f"[{sid}] {val}" for sid, val in results_compact.items()
-        )
+        # Tool outputs are untrusted: fence them and keep the instructions outside
+        results_text, data_note = fence_tool_data(list(results_compact.items()))
 
         # Continue the same conversation
         reasoning_messages = list(planning_messages)
@@ -272,7 +270,8 @@ class SIR:
         reasoning_messages.append({
             "role": "user",
             "content": (
-                f"Tool execution complete. Results:\n{results_text}\n\n"
+                f"Tool execution complete. {data_note}\n\n"
+                f"Results:\n{results_text}\n\n"
                 "Based on these results, provide the final answer to the original request. "
                 "Be concise and direct. Output ONLY the answer, no JSON, no metadata."
             ),
@@ -314,6 +313,7 @@ class SIR:
             logger.info("Self-healing: repairing %d failed step(s)", len(failed))
             raw = await self.provider.generate(heal_messages, max_tokens=self.max_tokens)
             heal_graph = parse_graph(raw)
+            restrict_heal_graph(heal_graph, graph, {sr.step_id for sr in failed})
             validate_graph(heal_graph, tool_names)
 
             # Inject already-succeeded results so the micro-DAG can reference them

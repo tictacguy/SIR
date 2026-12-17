@@ -11,6 +11,12 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - Tool arguments are checked against the function signature before each call: missing and unknown parameters, and values of the wrong basic type. A failed check fails the step with `ToolArgumentError` (exported from `sir`), without calling the tool or retrying. `ToolSpec.validate_args` runs the same check. See "Tool Arguments and Allowed Tools" in the README.
 - An offline test suite in `tests/` that uses a scripted fake provider, so it needs no network access or API keys. Run it with `pip install -e '.[dev]'` and `pytest`.
 
+### Security
+- Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
+- A self-healing repair graph can no longer replace steps that did not fail. Before, a repair could reuse the id of a step that had succeeded and overwrite its result with a new call. Steps that try this are now dropped.
+- Failure notes stored in the evolutionary memory are cut to 100 characters on every path.
+- `SECURITY.md` with the private reporting process, and a [threat model](docs/security/threat-model.md).
+
 ### Changed
 - Planning failures are typed. When all retries fail, `run`, `arun`, `arun_stream` and `compile` raise `ProviderError` if the last attempt failed in the provider, and `GraphValidationError` if the model output was not a valid graph. Before, they re-raised whatever the last attempt raised, for example a `ConnectionError` from the HTTP client or a pydantic `ValidationError`. Code that caught those specific types should catch `ProviderError` or `GraphValidationError`, or `SIRError` for both.
 - `.sirx` files record only the tools their graph uses, not every tool available at compile time, so `run_compiled` no longer needs unused tools. `run_compiled` refuses a file whose graph calls a tool it does not declare, and passes only the declared tools to the executor.
