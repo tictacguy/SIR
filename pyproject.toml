@@ -61,3 +61,17 @@ only-include = ["sir", "tests", "README.md", "LICENSE", "CHANGELOG.md", "pyproje
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# Optional provider SDKs, and msgpack, which ships no type information
+module = ["openai", "anthropic", "boto3", "botocore.*", "msgpack"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# The dashboard is not type-checked yet
+module = ["sir.ui.*"]
+ignore_errors = true

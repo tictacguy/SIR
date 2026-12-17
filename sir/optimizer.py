@@ -143,7 +143,7 @@ def _merge_duplicate_steps(steps: list[Step]) -> tuple[list[Step], int]:
     for step in kept:
         step.depends_on = [remap.get(d, d) for d in step.depends_on]
         step.args = _rewrite_refs(step.args, remap)
-        if step.foreach:
+        if isinstance(step.foreach, str) and step.foreach.startswith("$"):
             ref_id = step.foreach[1:].split(".")[0]
             if ref_id in remap:
                 step.foreach = step.foreach.replace(ref_id, remap[ref_id])

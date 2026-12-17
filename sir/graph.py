@@ -297,9 +297,9 @@ def resolve_refs(value: Any, results: dict[str, Any]) -> Any:
 
 def evaluate_condition(cond: Condition, results: dict[str, Any]) -> bool:
     ref_id = cond.ref[1:].split(".")[0]
-    actual = results.get(ref_id)
+    actual: Any = results.get(ref_id)
     op = cond.operator.lower()
-    val = cond.value
+    val: Any = cond.value
 
     ops = {
         "contains": lambda: val in str(actual),

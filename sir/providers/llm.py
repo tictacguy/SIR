@@ -9,7 +9,7 @@ from typing import Any
 
 
 class LLMProvider(ABC):
-    def __init__(self):
+    def __init__(self) -> None:
         self.last_input_tokens: int = 0
         self.last_output_tokens: int = 0
         self.total_input_tokens: int = 0
@@ -61,7 +61,7 @@ class OllamaProvider(LLMProvider):
                     resp.get("eval_count", 0) or 0,
                 )
             else:
-                text = resp.message.content
+                text = resp.message.content or ""
                 self._track_tokens(
                     getattr(resp, "prompt_eval_count", 0) or 0,
                     getattr(resp, "eval_count", 0) or 0,
@@ -71,16 +71,17 @@ class OllamaProvider(LLMProvider):
         return await asyncio.to_thread(_call)
 
     async def embed(self, text: str) -> list[float]:
-        if not self.embed_model:
+        model = self.embed_model
+        if not model:
             raise NotImplementedError("Set embed_model to use Ollama embeddings")
         from ollama import Client
 
         def _call() -> list[float]:
             client = Client(host=self.host) if self.host else Client()
-            resp = client.embed(model=self.embed_model, input=text)
+            resp = client.embed(model=model, input=text)
             if isinstance(resp, dict):
-                return resp.get("embeddings", [[]])[0]
-            return resp.embeddings[0]
+                return list(resp.get("embeddings", [[]])[0])
+            return list(resp.embeddings[0])
 
         return await asyncio.to_thread(_call)
 

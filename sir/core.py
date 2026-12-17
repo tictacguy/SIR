@@ -100,7 +100,7 @@ class SIR:
         graph = await self._generate_graph(messages, tool_names, budget, **kwargs)
 
         # 4. Optimize graph (post-LLM compiler passes)
-        optimizations = []
+        optimizations: list[str] = []
         if self.enable_optimizer:
             graph, optimizations = optimize_graph(graph, tool_names)
             if optimizations:
@@ -160,7 +160,7 @@ class SIR:
         kwargs.setdefault("max_tokens", self.max_tokens)
         graph = await self._generate_graph(messages, tool_names, budget, **kwargs)
 
-        optimizations = []
+        optimizations: list[str] = []
         if self.enable_optimizer:
             graph, optimizations = optimize_graph(graph, tool_names)
 
