@@ -6,7 +6,8 @@ import asyncio
 import time
 from typing import Any, AsyncIterator, Callable, Awaitable
 
-from sir.errors import ToolArgumentError
+from sir.errors import BudgetExceededError, ToolArgumentError
+from sir.limits import RunBudget
 from sir.graph import evaluate_condition, resolve_refs, topological_sort
 from sir.models import ActionGraph, GraphResult, Step, StepResult, StepStatus
 from sir.tool import ToolSpec
@@ -20,6 +21,7 @@ async def execute_graph(
     user_prompt: str,
     on_step: StepCallback = None,
     enable_speculation: bool = True,
+    budget: RunBudget | None = None,
 ) -> GraphResult:
     """Run a graph and collect the results.
 
@@ -28,11 +30,16 @@ async def execute_graph(
     False, steps run in topological layers: a layer starts only when the whole
     previous layer has finished. In both modes a step never starts before its
     dependencies and runs once.
+
+    ``budget`` carries the run's limits and counters; without one, the
+    default ``Limits`` apply. ``BudgetExceededError`` propagates, after the
+    steps still running have been cancelled.
     """
     t0 = time.perf_counter()
     results: dict[str, Any] = {}
     step_results: list[StepResult] = []
-    async for outcome in _run_steps(graph, tools, results, on_step, eager=enable_speculation):
+    budget = budget or RunBudget()
+    async for outcome in _run_steps(graph, tools, results, on_step, enable_speculation, budget):
         step_results.extend(outcome if isinstance(outcome, list) else [outcome])
 
     # Report steps in plan order, whatever order they finished in
@@ -69,10 +76,11 @@ async def execute_graph_stream(
     tools: dict[str, ToolSpec],
     user_prompt: str,
     enable_speculation: bool = True,
+    budget: RunBudget | None = None,
 ) -> AsyncIterator[StepResult]:
     """Like ``execute_graph``, but yield each step result as it finishes."""
     results: dict[str, Any] = {}
-    async for outcome in _run_steps(graph, tools, results, None, eager=enable_speculation):
+    async for outcome in _run_steps(graph, tools, results, None, enable_speculation, budget or RunBudget()):
         for sr in outcome if isinstance(outcome, list) else [outcome]:
             yield sr
 
@@ -85,6 +93,7 @@ async def _run_steps(
     results: dict[str, Any],
     on_step: StepCallback,
     eager: bool,
+    budget: RunBudget,
 ) -> AsyncIterator[StepResult | list[StepResult]]:
     """Start each step only after all its dependencies have finished.
 
@@ -106,7 +115,7 @@ async def _run_steps(
                 ready = [s for s in pending if all(d in finished or d not in ids for d in s.depends_on)]
                 for step in ready:
                     pending.remove(step)
-                    task = asyncio.create_task(_execute_step(step, tools, results, failed_ids, on_step))
+                    task = asyncio.create_task(_execute_step(step, tools, results, failed_ids, budget, on_step))
                     running[task] = step
             if not running:
                 break  # nothing can start: only possible with unknown dependencies
@@ -117,6 +126,8 @@ async def _run_steps(
             for task in sorted(done, key=lambda t: graph.steps.index(running[t])):
                 step = running.pop(task)
                 exc = task.exception()
+                if isinstance(exc, BudgetExceededError):
+                    raise exc  # stops the run; the finally block cancels the rest
                 outcome = task.result() if exc is None else StepResult(
                     step_id=step.id, tool=step.tool, args=step.args,
                     status=StepStatus.FAILED, error=str(exc),
@@ -125,10 +136,7 @@ async def _run_steps(
                 finished.add(step.id)
                 yield outcome
     finally:
-        for task in running:
-            task.cancel()
-        if running:
-            await asyncio.gather(*running, return_exceptions=True)
+        await _cancel_and_wait(list(running))
 
 
 def _record(outcome: StepResult | list[StepResult], results: dict[str, Any], failed_ids: set[str]) -> None:
@@ -145,12 +153,30 @@ def _record(outcome: StepResult | list[StepResult], results: dict[str, Any], fai
         failed_ids.add(outcome.step_id)
 
 
+async def _gather_all(coros: list) -> list:
+    """Like ``asyncio.gather``, but cancel the others as soon as one raises."""
+    tasks = [asyncio.create_task(c) for c in coros]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        await _cancel_and_wait(tasks)
+
+
+async def _cancel_and_wait(tasks: list[asyncio.Task]) -> None:
+    pending = [t for t in tasks if not t.done()]
+    for t in pending:
+        t.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
 # ── Alternative racing (DAG branching) ──────────────────────────────
 
 async def _race_alternatives(
     step: Step,
     tools: dict[str, ToolSpec],
     results: dict[str, Any],
+    budget: RunBudget,
     on_step: StepCallback = None,
 ) -> StepResult:
     """Run the primary tool + all alternatives in parallel, pick winner by select strategy."""
@@ -177,12 +203,14 @@ async def _race_alternatives(
         resolved = resolve_refs(args, results)
         t0 = time.perf_counter()
         try:
-            result = await fn(**resolved)
+            result = await budget.call_tool(fn, resolved)
             return StepResult(
                 step_id=step.id, tool=tool_name, args=resolved,
                 status=StepStatus.SUCCESS, result=result,
                 duration_ms=(time.perf_counter() - t0) * 1000,
             )
+        except BudgetExceededError:
+            raise
         except Exception as exc:
             return StepResult(
                 step_id=step.id, tool=tool_name, args=resolved,
@@ -196,20 +224,20 @@ async def _race_alternatives(
         # Return first successful result
         tasks = [asyncio.create_task(_run_candidate(*c)) for c in candidates]
         winner = None
-        for coro in asyncio.as_completed(tasks):
-            sr = await coro
-            if sr.status == StepStatus.SUCCESS:
-                winner = sr
-                # Cancel remaining
-                for t in tasks:
-                    t.cancel()
-                break
+        try:
+            for coro in asyncio.as_completed(tasks):
+                sr = await coro
+                if sr.status == StepStatus.SUCCESS:
+                    winner = sr
+                    break
+        finally:
+            await _cancel_and_wait(tasks)
         if not winner:
             # All failed: return last
             winner = sr
     else:
         # Run all, pick by strategy
-        all_results = await asyncio.gather(*[_run_candidate(*c) for c in candidates])
+        all_results = await _gather_all([_run_candidate(*c) for c in candidates])
         successes = [r for r in all_results if r.status == StepStatus.SUCCESS]
         if not successes:
             winner = all_results[0]
@@ -232,6 +260,7 @@ async def _execute_step(
     tools: dict[str, ToolSpec],
     results: dict[str, Any],
     failed_ids: set[str],
+    budget: RunBudget,
     on_step: StepCallback = None,
 ) -> StepResult | list[StepResult]:
     # Skip if any dependency failed
@@ -258,7 +287,7 @@ async def _execute_step(
 
     # DAG branching: race alternatives
     if step.alternatives:
-        return await _race_alternatives(step, tools, results, on_step)
+        return await _race_alternatives(step, tools, results, budget, on_step)
 
     # Unknown tool
     tool_fn = tools.get(step.tool)
@@ -292,18 +321,19 @@ async def _execute_step(
                 await on_step(sr)
             return [sr]
         coros = [
-            _run_with_retry(step, tool_fn, {**results, "$item": item}, on_step)
+            _run_with_retry(step, tool_fn, {**results, "$item": item}, budget, on_step)
             for item in items
         ]
-        return await asyncio.gather(*coros)
+        return await _gather_all(coros)
 
-    return await _run_with_retry(step, tool_fn, results, on_step)
+    return await _run_with_retry(step, tool_fn, results, budget, on_step)
 
 
 async def _run_with_retry(
     step: Step,
     tool_fn: ToolSpec,
     results: dict[str, Any],
+    budget: RunBudget,
     on_step: StepCallback = None,
 ) -> StepResult:
     resolved = resolve_refs(step.args, results)
@@ -312,7 +342,7 @@ async def _run_with_retry(
     for attempt in range(step.retry + 1):
         t0 = time.perf_counter()
         try:
-            result = await tool_fn(**resolved)
+            result = await budget.call_tool(tool_fn, resolved)
             sr = StepResult(
                 step_id=step.id, tool=step.tool, args=resolved,
                 status=StepStatus.SUCCESS, result=result,
@@ -321,6 +351,8 @@ async def _run_with_retry(
             if on_step:
                 await on_step(sr)
             return sr
+        except BudgetExceededError:
+            raise
         except ToolArgumentError as exc:
             # Same arguments would fail the same way: do not retry
             last_err = f"[attempt {attempt + 1}] {exc}"

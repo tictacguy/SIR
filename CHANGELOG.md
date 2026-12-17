@@ -9,6 +9,7 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - `GraphResult.federated`, set to `True` when a result comes from a federated run.
 - Exception hierarchy, exported from `sir`: `SIRError` as the base, `PlanningError`, `GraphValidationError` (now a subclass of `PlanningError`, still importable from `sir.graph`), `ProviderError` and `CompiledDAGError` (also a `ValueError`). See the Errors section of the README.
 - Tool arguments are checked against the function signature before each call: missing and unknown parameters, and values of the wrong basic type. A failed check fails the step with `ToolArgumentError` (exported from `sir`), without calling the tool or retrying. `ToolSpec.validate_args` runs the same check. See "Tool Arguments and Allowed Tools" in the README.
+- `Limits` (exported from `sir`), passed as `SIR(limits=...)` and `run_compiled(..., limits=...)`: timeouts per LLM request and per tool call, a maximum plan size, a maximum number of concurrent tool calls, and per-run budgets of LLM calls, tokens and tool calls. Exceeding a budget raises `BudgetExceededError` and cancels the steps still running. See "Limits and Budgets" in the README.
 - An offline test suite in `tests/` that uses a scripted fake provider, so it needs no network access or API keys. Run it with `pip install -e '.[dev]'` and `pytest`.
 
 ### Security
@@ -25,6 +26,8 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - `enable_speculation` now means dependency-driven scheduling: each step starts as soon as its own dependencies have finished. With `False`, steps run layer by layer. `StepStatus.SPECULATIVE` and `StepResult.speculative` are no longer produced. `GraphResult.steps` lists steps in plan order.
 - `execute_graph_stream` takes `enable_speculation`, and `arun_stream` passes the instance setting.
 - `hypothesis` added to the `dev` extra, for property-based tests of the scheduler.
+- Runs are bounded by default: 300 s per LLM request, 120 s per tool call, 50 steps per plan, 8 concurrent tool calls, 10 LLM calls and 500 tool calls per run. Set `limits=Limits(...)` with `None` values to restore unlimited behaviour.
+- Providers now receive `timeout` and `json_mode` besides `max_tokens`. `OllamaProvider` passes `max_tokens` as `num_predict` and sets the request timeout; before, a model stuck in a repetition could generate without end. The OpenAI-compatible providers (OpenAI, Gemini, OpenRouter, Perplexity, Mistral) pass `max_tokens` and `timeout`, and ask for JSON output only for planning and self-healing, no longer for the free-text reasoning pass. `ClaudeProvider` and `BedrockProvider` pass the timeout ([#34](https://github.com/tictacguy/SIRAgent/issues/34)).
 - The repository moved to [tictacguy/SIRAgent](https://github.com/tictacguy/SIRAgent) and the website to [tictacguy.github.io/SIRAgent](https://tictacguy.github.io/SIRAgent/). The package metadata now points to the new URLs. The old addresses redirect.
 - README: documentation for federation, website badge, quoted install commands for shells like zsh, instructions for installing from the repository, and an explicit license section.
 - Small wording fixes in docstrings, CLI help, the web dashboard and the website. Failed-step notes in the evolutionary memory now read `auto: failed: <error>`.

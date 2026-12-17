@@ -52,6 +52,8 @@ Tool output is never part of the planning call for the current task: the plan is
 
 **C5. No code execution from model output.** Plans, repair graphs, memory and `.sirx` files are parsed as JSON or msgpack. Nothing produced by a model or read from those files is passed to `eval`, `exec` or `pickle`.
 
+**C6. Arguments and budgets.** Before each call, arguments are checked against the tool's signature (`ToolArgumentError`). Every tool call goes through one place that applies the tool-call budget, the concurrency limit and the timeout. A `.sirx` file can only reach the tools it declares. See "Limits and Budgets" in the README.
+
 Tests: `tests/test_untrusted_tool_output.py` runs tools whose output and error messages carry hostile instructions. It checks the fencing in all three prompts, that a compromised repair graph cannot call a tool outside the tool set, cannot change the result of a step that already succeeded, and cannot replace a downstream step.
 
 ## Residual risks
@@ -60,9 +62,9 @@ These are known limits. Applications should design around them.
 
 - **The final answer can be steered.** Fencing reduces but does not remove the effect of injected text on the reasoning pass. Do not use the answer of an agent that reads untrusted content as an authorization decision.
 - **A repair call can use any tool in the tool set.** Within the caller's tool set, a model influenced by an error message can still choose which tool to call and with what arguments. Give each agent the smallest tool set it needs, and put confirmation or policy checks inside tools that have side effects.
-- **Data flows between steps by design.** `$sN.result` passes the output of one tool into the arguments of the next, without a model in between. SIR does not inspect or sanitise these values. Tools must validate their own inputs. Schema validation of tool arguments is planned ([#18](https://github.com/tictacguy/SIRAgent/issues/18)).
+- **Data flows between steps by design.** `$sN.result` passes the output of one tool into the arguments of the next, without a model in between. SIR checks names and basic types against the tool's signature before each call, but not the content of the values. Tools must validate what their inputs mean, for example that a path stays inside an allowed folder.
 - **Federation passes data into a child's request.** If the parent plan uses `$sN.result` inside the `task` of a `delegate_<name>` call, untrusted text becomes the request that the child agent plans from. The child is still limited to its own tool set.
-- **No limits on cost or size yet.** There is no cap on the number of steps, `foreach` fan-out, run time or tokens. Limits and budgets are planned ([#19](https://github.com/tictacguy/SIRAgent/issues/19)).
+- **Limits stop runaway runs, they do not prevent misuse.** `Limits` caps plan size, concurrency, run time per call, and the LLM and tool calls of a run (C6). Within those caps, a hostile list returned by a tool can still drive up to `max_tool_calls` calls through `foreach`. Lower the limits for agents that read untrusted content.
 - **Data leaves the process.** Tool results and errors are sent to the LLM provider, and the start of the reasoning answer is logged at INFO level. Tools should not return secrets.
 - **Memory and `.sirx` files are as sensitive as code.** Anyone who can write the memory file can steer future plans, and anyone who can write a `.sirx` file decides which tools run with which arguments. Keep these files out of shared or user-writable locations.
 - **The web dashboard (`sir ui`) is a local development tool.** Run it on a loopback address only and do not expose it to a network.
