@@ -39,6 +39,7 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - Small wording fixes in docstrings, CLI help, the web dashboard and the website. Failed-step notes in the evolutionary memory now read `auto: failed: <error>`.
 
 ### Fixed
+- The planner output parser no longer picks a JSON fragment from the model's reasoning. With reasoning models (for example qwen3 through Ollama), the text before the graph can quote pieces of the plan; SIR used to take the first JSON object it found, often a single step's arguments, and the run failed. Text up to `</think>` is now dropped, braces inside JSON strings are handled, and the last object that looks like a graph is used.
 - A step that listed the same dependency twice made the run fail with "Unresolvable dependencies (cycle?)", although the plan had no cycle. A repeated dependency now counts once, and validation removes the duplicates ([#45](https://github.com/tictacguy/SIRAgent/issues/45)).
 - When validation removed a step with an unknown tool, the steps depending on it kept the dependency, and validation crashed with `KeyError`. These dependencies are now dropped; a dependency on a step that does not exist raises `GraphValidationError` naming the step ([#46](https://github.com/tictacguy/SIRAgent/issues/46)).
 - Steps in the same layer of the topological order came out in an order that depended on Python's string hashing, so it could change between processes. They now keep plan order.
