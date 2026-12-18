@@ -143,7 +143,9 @@ sir.run(prompt, tools)
 
 ## Benchmarks
 
-### Overview
+These are early, small measurements. Each approach ran once on each of 5 tasks, with simulated tools that return fixed outputs and the same LLM for every approach. They show how many LLM calls, tokens and seconds each approach spent. They do not show whether the answers were correct: task accuracy was not measured, so these numbers say nothing about which approach solves tasks better. A larger evaluation that checks answers is in progress.
+
+### Overview: LLM calls, tokens and time
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tictacguy/SIRAgent/main/docs/static/plots/benchmark_overview.png" alt="Benchmark Overview" width="100%">
@@ -151,13 +153,13 @@ sir.run(prompt, tools)
 
 ### SIR vs Chain-of-Tools
 
-SIR adaptively selects only the tools needed. Chain-of-Tools uses a hardcoded pipeline with unnecessary steps.
+Chain-of-Tools follows a fixed pipeline that the LLM is told to run. SIR plans the graph itself, so it can leave out tools the task does not need.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/tictacguy/SIRAgent/main/docs/static/plots/sir_vs_chain.png" alt="SIR vs Chain-of-Tools" width="100%">
 </p>
 
-Benchmarked across 5 complexity levels (L1: 2 tools, L5: 11 parallel steps) using the same LLM:
+Totals over the same 5 tasks (L1: 2 tools, L5: 11 parallel steps), one run each:
 
 <table width="100%">
 <thead>
@@ -168,12 +170,8 @@ Benchmarked across 5 complexity levels (L1: 2 tools, L5: 11 parallel steps) usin
 </tr>
 </thead>
 <tbody>
-<tr><td>Avg Tool Efficiency</td><td align="center"><strong>100%</strong></td><td align="center">71%</td></tr>
-<tr><td>Avg Step Efficiency</td><td align="center"><strong>94%</strong></td><td align="center">64%</td></tr>
-<tr><td>Total Wasted Tools</td><td align="center"><strong>0</strong></td><td align="center">4</td></tr>
-<tr><td>Total Wasted Steps</td><td align="center"><strong>0</strong></td><td align="center">13</td></tr>
-<tr><td>Total Tokens</td><td align="center"><strong>5,693</strong></td><td align="center">6,769 (-16%)</td></tr>
-<tr><td>Total Wall Time</td><td align="center"><strong>17s</strong></td><td align="center">28s (-40%)</td></tr>
+<tr><td>Total tokens</td><td align="center"><strong>5,693</strong></td><td align="center">6,769</td></tr>
+<tr><td>Total wall time</td><td align="center"><strong>17s</strong></td><td align="center">28s</td></tr>
 </tbody>
 </table>
 
@@ -195,7 +193,7 @@ While the current layer executes, SIR speculatively launches steps from the next
 
 When a task requires understanding, analysis, or synthesis of tool results, SIR automatically activates a reasoning pass. After all tools execute, their results are injected back into the same conversation and the LLM produces a final reasoned answer. The LLM decides during planning whether reasoning is needed (via the `nr` flag in the DAG). For pure data pipelines (fetch, transform, translate), no reasoning pass is triggered and SIR stays at 1 LLM call.
 
-As a fallback, SIR includes a lightweight heuristic that detects reasoning intent in the prompt. This is critical for smaller local models (7B-14B parameters) that may not reliably set the `nr` flag. The heuristic ensures that prompts like "explain", "summarize in your own words", or "what is the sentiment" always trigger the reasoning pass, regardless of model capability. This makes SIR production-ready across the full spectrum of LLMs, from local quantized models to frontier APIs.
+As a fallback, SIR includes a lightweight heuristic that detects reasoning intent in the prompt. This is critical for smaller local models (7B-14B parameters) that may not reliably set the `nr` flag. The heuristic ensures that prompts like "explain", "summarize in your own words", or "what is the sentiment" always trigger the reasoning pass, regardless of model capability. The goal is for the reasoning pass to behave the same way with small local models and with large hosted ones.
 
 ### DAG Branching (Multi-Path)
 
