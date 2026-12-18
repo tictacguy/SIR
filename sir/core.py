@@ -14,6 +14,7 @@ from sir.errors import BudgetExceededError, CompiledDAGError, GraphValidationErr
 from sir.graph import graph_tools, parse_graph, validate_graph
 from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
 from sir.limits import Limits, RunBudget
+from sir.log import event, failure, run_context
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
@@ -82,15 +83,25 @@ class SIR:
 
     async def arun(self, prompt: str, tools: list[ToolSpec], **kwargs: Any) -> GraphResult:
         """Plan and run a task. Raises ``BudgetExceededError`` if a budget in ``limits`` runs out."""
+        with run_context() as run_id:
+            budget = RunBudget(self.limits)
+            try:
+                result = await self._arun(prompt, tools, budget, **kwargs)
+            except Exception as exc:
+                _log_run_failed(exc, budget)
+                raise
+            return _finish_run(result, budget, run_id)
+
+    async def _arun(self, prompt: str, tools: list[ToolSpec], budget: RunBudget, **kwargs: Any) -> GraphResult:
         tool_map = {t.name: t for t in tools}
         tool_names = set(tool_map.keys())
-        budget = RunBudget(self.limits)
 
         # 1. Memory lookup
         prior = await self.memory.find(prompt) if self.memory else None
         if prior:
-            logger.info("Memory hit: %s (used %dx, avg=%.1f)",
-                        prior.logic_id, prior.times_used, prior.avg_score)
+            event("memory.hit", "Memory hit: %s (used %dx, avg=%.1f)",
+                  prior.logic_id, prior.times_used, prior.avg_score,
+                  logic_id=prior.logic_id, times_used=prior.times_used, avg_score=prior.avg_score)
 
         # 2. Compile prompt
         messages = compile_prompt(tools, prompt, prior_logic=prior, tool_mode=self.tool_mode)
@@ -104,9 +115,11 @@ class SIR:
         if self.enable_optimizer:
             graph, optimizations = optimize_graph(graph, tool_names)
             if optimizations:
-                logger.info("Optimizations: %s", "; ".join(optimizations))
+                event("plan.optimized", "Optimizations: %s", "; ".join(optimizations),
+                      optimizations=optimizations)
 
-        logger.info("Graph: %d steps, final=%s", len(graph.steps), graph.final_step)
+        event("plan.ready", "Graph: %d steps, final=%s", len(graph.steps), graph.final_step,
+              steps=len(graph.steps), final_step=graph.final_step)
 
         self._last_graph = graph
 
@@ -151,9 +164,23 @@ class SIR:
     async def arun_stream(
         self, prompt: str, tools: list[ToolSpec], **kwargs: Any
     ) -> AsyncIterator[StepResult | GraphResult]:
+        """Like ``arun``, but yield each step result as it finishes, then the ``GraphResult``."""
+        with run_context() as run_id:
+            budget = RunBudget(self.limits)
+            try:
+                async for item in self._arun_stream(prompt, tools, budget, **kwargs):
+                    if isinstance(item, GraphResult):
+                        item = _finish_run(item, budget, run_id)
+                    yield item
+            except Exception as exc:
+                _log_run_failed(exc, budget)
+                raise
+
+    async def _arun_stream(
+        self, prompt: str, tools: list[ToolSpec], budget: RunBudget, **kwargs: Any
+    ) -> AsyncIterator[StepResult | GraphResult]:
         tool_map = {t.name: t for t in tools}
         tool_names = set(tool_map.keys())
-        budget = RunBudget(self.limits)
 
         prior = await self.memory.find(prompt) if self.memory else None
         messages = compile_prompt(tools, prompt, prior_logic=prior, tool_mode=self.tool_mode)
@@ -286,16 +313,18 @@ class SIR:
         })
 
         try:
-            logger.info("Reasoning pass: sending %d chars of tool results", len(results_text))
+            event("reasoning.start", "Reasoning pass: sending %d chars of tool results", len(results_text),
+                  chars=len(results_text))
             reasoning = await self._llm(
                 budget, reasoning_messages, json_mode=False, max_tokens=self.max_tokens,
             )
-            logger.info("Reasoning pass result: %s", reasoning[:200] if reasoning else "None")
+            event("reasoning.done", "Reasoning pass: %d chars", len(reasoning or ""), chars=len(reasoning or ""))
+            logger.debug("Reasoning pass result: %s", reasoning[:200] if reasoning else "None")
             return reasoning.strip() if reasoning and reasoning.strip() else None
         except BudgetExceededError:
             raise
         except Exception as exc:
-            logger.warning("Reasoning pass failed: %s", exc)
+            failure("reasoning.failed", "Reasoning pass failed", error=exc)
             return None
 
     # ── Self-healing ────────────────────────────────────────────────
@@ -321,7 +350,8 @@ class SIR:
         tool_names = set(tool_map.keys())
 
         try:
-            logger.info("Self-healing: repairing %d failed step(s)", len(failed))
+            event("heal.start", "Self-healing: repairing %d failed step(s)", len(failed),
+                  failed_steps=[sr.step_id for sr in failed])
             raw = await self._llm(budget, heal_messages, max_tokens=self.max_tokens)
             heal_graph = parse_graph(raw)
             restrict_heal_graph(heal_graph, graph, {sr.step_id for sr in failed})
@@ -344,11 +374,12 @@ class SIR:
                 succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
                 if graph.final_step and graph.final_step in succeeded:
                     result.final_result = succeeded[graph.final_step]
-                logger.info("Self-healing: repaired %d step(s)", len(healed_ok))
+                event("heal.done", "Self-healing: repaired %d step(s)", len(healed_ok),
+                      repaired_steps=[sr.step_id for sr in healed_ok])
         except BudgetExceededError:
             raise
         except Exception as exc:
-            logger.warning("Self-healing failed: %s", exc)
+            failure("heal.failed", "Self-healing failed", error=exc)
 
         return result
 
@@ -396,7 +427,7 @@ class SIR:
                     except BudgetExceededError:
                         raise
                     except Exception as exc:
-                        logger.warning("Replay of %s failed: %s", sid, exc)
+                        failure("replay.failed", "Replay of %s failed", sid, error=exc, step_id=sid)
 
         return result
 
@@ -422,7 +453,8 @@ class SIR:
         # The .sirx file records only the tools this plan uses
         compiled = compile_graph(graph, prompt, sorted(graph_tools(graph)))
         compiled.save(path)
-        logger.info("Compiled DAG saved to %s (%d steps)", path, len(graph.steps))
+        event("compile.saved", "Compiled DAG saved to %s (%d steps)", path, len(graph.steps),
+              path=str(path), steps=len(graph.steps))
         return compiled
 
     @staticmethod
@@ -455,11 +487,17 @@ class SIR:
         # Only the declared tools are reachable, even if more were passed
         tool_map = {name: provided[name] for name in allowed}
 
-        return await execute_graph(
-            compiled.graph, tool_map, compiled.prompt,
-            enable_speculation=enable_speculation,
-            budget=budget,
-        )
+        with run_context() as run_id:
+            try:
+                result = await execute_graph(
+                    compiled.graph, tool_map, compiled.prompt,
+                    enable_speculation=enable_speculation,
+                    budget=budget,
+                )
+            except Exception as exc:
+                _log_run_failed(exc, budget)
+                raise
+            return _finish_run(result, budget, run_id)
 
     async def _llm(self, budget: RunBudget, messages: list[dict[str, str]], *,
                    json_mode: bool = True, **kwargs: Any) -> str:
@@ -471,11 +509,19 @@ class SIR:
         budget.charge_llm_call()
         timeout = self.limits.llm_timeout
         call = self.provider.generate(messages, timeout=timeout, json_mode=json_mode, **kwargs)
+        t0 = time.perf_counter()
         try:
             raw = await (asyncio.wait_for(call, timeout) if timeout else call)
         except asyncio.TimeoutError:
             raise TimeoutError(f"LLM request timed out after {timeout:g} s") from None
-        budget.charge_llm_tokens(self.provider.last_input_tokens + self.provider.last_output_tokens)
+        finally:
+            elapsed_ms = (time.perf_counter() - t0) * 1000
+            budget.llm_ms += elapsed_ms
+        input_tokens, output_tokens = self.provider.last_input_tokens, self.provider.last_output_tokens
+        event("llm.call", "LLM call: %d input, %d output tokens, %.0f ms",
+              input_tokens, output_tokens, elapsed_ms, level=logging.DEBUG,
+              input_tokens=input_tokens, output_tokens=output_tokens, duration_ms=round(elapsed_ms, 3))
+        budget.charge_llm_tokens(input_tokens, output_tokens)
         return raw
 
     async def _generate_graph(self, messages, tool_names, budget: RunBudget, **kwargs):
@@ -505,8 +551,26 @@ class SIR:
                 except Exception as exc:
                     last_err = GraphValidationError(f"Invalid action graph: {exc}")
                     last_err.__cause__ = exc
-            logger.warning("LLM attempt %d failed: %s", attempt + 1, last_err)
+            failure("plan.attempt_failed", "LLM attempt %d failed", attempt + 1, error=last_err, attempt=attempt + 1)
             if attempt < self.llm_retries:
                 await asyncio.sleep(1.0 * (attempt + 1))
         assert last_err is not None
         raise last_err
+
+
+def _finish_run(result: GraphResult, budget: RunBudget, run_id: str) -> GraphResult:
+    """Attach usage and run id to a finished run and log ``run.finished``."""
+    result.usage = budget.usage()
+    result.run_id = run_id
+    statuses = [sr.status for sr in result.steps]
+    event(
+        "run.finished", "Run finished: %d steps (%d failed), LLM calls: %d, tool calls: %d",
+        len(statuses), statuses.count(StepStatus.FAILED), budget.llm_calls, budget.tool_calls,
+        steps=len(statuses), failed=statuses.count(StepStatus.FAILED), skipped=statuses.count(StepStatus.SKIPPED),
+        healed=result.healed, from_memory=result.from_memory, **result.usage.model_dump(),
+    )
+    return result
+
+
+def _log_run_failed(exc: Exception, budget: RunBudget) -> None:
+    failure("run.failed", "Run failed", error=exc, **budget.usage().model_dump())

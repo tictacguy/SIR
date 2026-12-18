@@ -7,6 +7,8 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 ### Added
 - Tool arguments are checked against the function signature before each call: missing and unknown parameters, and values of the wrong basic type. A failed check fails the step with `ToolArgumentError` (exported from `sir`), without calling the tool or retrying. `ToolSpec.validate_args` runs the same check. See "Tool Arguments and Allowed Tools" in the README.
 - `Limits` (exported from `sir`), passed as `SIR(limits=...)` and `run_compiled(..., limits=...)`: timeouts per LLM request and per tool call, a maximum plan size, a maximum number of concurrent tool calls, and per-run budgets of LLM calls, tokens and tool calls. Exceeding a budget raises `BudgetExceededError` and cancels the steps still running. See "Limits and Budgets" in the README.
+- `GraphResult.usage` (a `Usage`, exported from `sir`): LLM calls, input and output tokens, time in LLM calls, tool calls and time in tools for the whole run, including retries, self-healing and the reasoning pass. `GraphResult.run_id` identifies the run in the logs. See "Usage and Logging" in the README.
+- Structured log records: every record of the `sir` logger carries the run id, and the main steps of a run are logged as named events with their fields (`plan.ready`, `step.finished`, `run.finished`, `run.failed` and others). `JsonFormatter` (exported from `sir`) writes them as JSON lines.
 
 ### Security
 - Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
@@ -24,6 +26,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - **Behaviour change:** runs are bounded by default: 300 s per LLM request, 120 s per tool call, 50 steps per plan, 8 concurrent tool calls, 10 LLM calls and 500 tool calls per run. To turn a limit off, set it to `None`, for example `SIR(limits=Limits(tool_timeout=None, max_tool_calls=None))`. Setting every field to `None` restores the unlimited behaviour of earlier versions.
 - Providers now receive `timeout` and `json_mode` besides `max_tokens`. `OllamaProvider` passes `max_tokens` as `num_predict` and sets the request timeout; before, a model stuck in a repetition could generate without end. The OpenAI-compatible providers (OpenAI, Gemini, OpenRouter, Perplexity, Mistral) pass `max_tokens` and `timeout`, and ask for JSON output only for planning and self-healing, no longer for the free-text reasoning pass. `ClaudeProvider` and `BedrockProvider` pass the timeout ([#34](https://github.com/tictacguy/SIRAgent/issues/34)).
 - CI checks types with mypy and measures test coverage (floor 65%). `mypy` and `pytest-cov` are in the `dev` extra.
+- Log records at INFO and above no longer contain the start of the reasoning answer or error messages, which can quote tool output, model output or the prompt. Those are now logged at DEBUG; the warnings keep the error type.
 
 ### Fixed
 - A plan with an inline `foreach` list crashed with `AttributeError` when the optimizer merged duplicate steps. Found by the new type check.

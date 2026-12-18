@@ -68,6 +68,22 @@ class StepResult(BaseModel):
     healed: bool = False  # True if this step was repaired by self-healing
 
 
+class Usage(BaseModel):
+    """What a run used, counted across planning, steps, repairs and reasoning.
+
+    ``llm_ms`` and ``tool_ms`` add up the time of each call, so ``tool_ms``
+    can exceed the run time when tools run in parallel. ``tool_ms`` counts
+    the tool itself, not the wait for a free concurrency slot.
+    """
+
+    llm_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    llm_ms: float = 0.0
+    tool_calls: int = 0
+    tool_ms: float = 0.0
+
+
 class GraphResult(BaseModel):
     prompt: str
     steps: list[StepResult]
@@ -78,6 +94,8 @@ class GraphResult(BaseModel):
     optimizations_applied: list[str] = Field(default_factory=list)
     healed: bool = False  # True if self-healing was triggered
     federated: bool = False  # True if executed via Federation
+    usage: Usage = Field(default_factory=Usage)
+    run_id: str | None = None  # Also set as ``sir_run_id`` on the run's log records
 
 
 # ── Memory / evolutionary models ────────────────────────────────────
