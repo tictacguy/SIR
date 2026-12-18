@@ -36,6 +36,32 @@ class ProviderError(SIRError):
     """
 
 
+class ToolArgumentError(SIRError, TypeError):
+    """Arguments for a tool do not match its signature.
+
+    Raised by ``ToolSpec.__call__`` before the tool function runs: a required
+    parameter is missing, a parameter is unknown, or a value has the wrong
+    basic type. During a run it is not propagated: the step is marked as
+    failed with this message, without retries, and self-healing may repair it.
+    """
+
+
+class BudgetExceededError(SIRError):
+    """A run reached one of its budgets in ``Limits``.
+
+    ``limit`` names the budget (``max_llm_calls``, ``max_llm_tokens`` or
+    ``max_tool_calls``), ``used`` is the amount the run reached or was about
+    to reach, ``allowed`` the configured value. The run stops: steps still
+    running are cancelled.
+    """
+
+    def __init__(self, limit: str, used: int, allowed: int):
+        super().__init__(f"Run budget exceeded: {limit} = {allowed}, the run needed {used}")
+        self.limit = limit
+        self.used = used
+        self.allowed = allowed
+
+
 class CompiledDAGError(SIRError, ValueError):
     """A compiled ``.sirx`` DAG cannot be loaded or run.
 

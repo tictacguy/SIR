@@ -10,13 +10,14 @@ from typing import Any, AsyncIterator
 
 from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
-from sir.errors import CompiledDAGError, GraphValidationError, ProviderError, SIRError
-from sir.graph import parse_graph, validate_graph
-from sir.healing import compile_heal_prompt, merge_healed_results
+from sir.errors import BudgetExceededError, CompiledDAGError, GraphValidationError, ProviderError, SIRError
+from sir.graph import graph_tools, parse_graph, validate_graph
+from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
+from sir.limits import Limits, RunBudget
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
-from sir.prompt import compile_prompt
+from sir.prompt import compile_prompt, fence_tool_data
 from sir.providers.llm import LLMProvider, OllamaProvider
 from sir.tool import ToolSpec
 
@@ -46,6 +47,7 @@ class SIR:
         similarity_threshold: float = 0.78,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         llm_retries: int = LLM_RETRIES,
+        limits: Limits | None = None,
     ):
         self.provider = provider or OllamaProvider(model=model or "qwen2.5:14b")
         if not isinstance(self.provider, LLMProvider):
@@ -59,6 +61,7 @@ class SIR:
         self.tool_mode = tool_mode
         self.max_tokens = max_tokens
         self.llm_retries = llm_retries
+        self.limits = limits or Limits()
         self._last_graph: ActionGraph | None = None
         self._last_raw_output: str | None = None
         self._last_reasoning: str | None = None
@@ -78,8 +81,10 @@ class SIR:
         return asyncio.run(self.arun(prompt, tools, **kwargs))
 
     async def arun(self, prompt: str, tools: list[ToolSpec], **kwargs: Any) -> GraphResult:
+        """Plan and run a task. Raises ``BudgetExceededError`` if a budget in ``limits`` runs out."""
         tool_map = {t.name: t for t in tools}
         tool_names = set(tool_map.keys())
+        budget = RunBudget(self.limits)
 
         # 1. Memory lookup
         prior = await self.memory.find(prompt) if self.memory else None
@@ -92,7 +97,7 @@ class SIR:
 
         # 3. LLM call → parse → validate
         kwargs.setdefault("max_tokens", self.max_tokens)
-        graph = await self._generate_graph(messages, tool_names, **kwargs)
+        graph = await self._generate_graph(messages, tool_names, budget, **kwargs)
 
         # 4. Optimize graph (post-LLM compiler passes)
         optimizations = []
@@ -105,24 +110,25 @@ class SIR:
 
         self._last_graph = graph
 
-        # 5. Execute with speculative execution
+        # 5. Execute: each step starts once its dependencies have finished
         result = await execute_graph(
             graph, tool_map, prompt,
             enable_speculation=self.enable_speculation,
+            budget=budget,
         )
         result.from_memory = prior is not None
         result.optimizations_applied = optimizations
 
         # 6. Self-healing: repair failed branches
         if self.enable_healing:
-            result = await self._heal(result, graph, tools, **kwargs)
+            result = await self._heal(result, graph, tools, budget, **kwargs)
 
         # 7. Reasoning pass: LLM decides via nr, with heuristic fallback
         should_reason = graph.needs_reasoning
         if not should_reason and self.enable_reasoning and result.steps:
             should_reason = self._heuristic_needs_reasoning(prompt)
         if should_reason and result.steps:
-            reasoning = await self._reasoning_pass(messages, result)
+            reasoning = await self._reasoning_pass(messages, result, budget)
             if reasoning:
                 self._last_reasoning = reasoning
                 result.reasoning = reasoning
@@ -147,11 +153,12 @@ class SIR:
     ) -> AsyncIterator[StepResult | GraphResult]:
         tool_map = {t.name: t for t in tools}
         tool_names = set(tool_map.keys())
+        budget = RunBudget(self.limits)
 
         prior = await self.memory.find(prompt) if self.memory else None
         messages = compile_prompt(tools, prompt, prior_logic=prior, tool_mode=self.tool_mode)
         kwargs.setdefault("max_tokens", self.max_tokens)
-        graph = await self._generate_graph(messages, tool_names, **kwargs)
+        graph = await self._generate_graph(messages, tool_names, budget, **kwargs)
 
         optimizations = []
         if self.enable_optimizer:
@@ -161,7 +168,9 @@ class SIR:
         all_steps: list[StepResult] = []
         t0 = time.perf_counter()
 
-        async for step_result in execute_graph_stream(graph, tool_map, prompt):
+        async for step_result in execute_graph_stream(
+            graph, tool_map, prompt, enable_speculation=self.enable_speculation, budget=budget,
+        ):
             all_steps.append(step_result)
             yield step_result
 
@@ -184,7 +193,7 @@ class SIR:
             total_duration_ms=(time.perf_counter() - t0) * 1000,
         )
         if self.enable_reasoning and all_steps and (graph.needs_reasoning or self._heuristic_needs_reasoning(prompt)):
-            reasoning = await self._reasoning_pass(messages, temp_result)
+            reasoning = await self._reasoning_pass(messages, temp_result, budget)
             if reasoning:
                 self._last_reasoning = reasoning
                 final = reasoning
@@ -231,6 +240,7 @@ class SIR:
         self,
         planning_messages: list[dict[str, str]],
         result: GraphResult,
+        budget: RunBudget,
     ) -> str | None:
         """Inject tool results into the conversation and ask the LLM to reason.
 
@@ -256,10 +266,8 @@ class SIR:
                 val = val[:1800] + "\n...[truncated]"
             results_compact[sr.step_id] = val
 
-        # Build the injection message
-        results_text = "\n".join(
-            f"[{sid}] {val}" for sid, val in results_compact.items()
-        )
+        # Tool outputs are untrusted: fence them and keep the instructions outside
+        results_text, data_note = fence_tool_data(list(results_compact.items()))
 
         # Continue the same conversation
         reasoning_messages = list(planning_messages)
@@ -270,7 +278,8 @@ class SIR:
         reasoning_messages.append({
             "role": "user",
             "content": (
-                f"Tool execution complete. Results:\n{results_text}\n\n"
+                f"Tool execution complete. {data_note}\n\n"
+                f"Results:\n{results_text}\n\n"
                 "Based on these results, provide the final answer to the original request. "
                 "Be concise and direct. Output ONLY the answer, no JSON, no metadata."
             ),
@@ -278,11 +287,13 @@ class SIR:
 
         try:
             logger.info("Reasoning pass: sending %d chars of tool results", len(results_text))
-            reasoning = await self.provider.generate(
-                reasoning_messages, max_tokens=self.max_tokens
+            reasoning = await self._llm(
+                budget, reasoning_messages, json_mode=False, max_tokens=self.max_tokens,
             )
             logger.info("Reasoning pass result: %s", reasoning[:200] if reasoning else "None")
             return reasoning.strip() if reasoning and reasoning.strip() else None
+        except BudgetExceededError:
+            raise
         except Exception as exc:
             logger.warning("Reasoning pass failed: %s", exc)
             return None
@@ -294,6 +305,7 @@ class SIR:
         result: GraphResult,
         graph: ActionGraph,
         tools: list[ToolSpec],
+        budget: RunBudget,
         **kwargs: Any,
     ) -> GraphResult:
         """Attempt to repair failed branches with a single targeted LLM call."""
@@ -310,14 +322,16 @@ class SIR:
 
         try:
             logger.info("Self-healing: repairing %d failed step(s)", len(failed))
-            raw = await self.provider.generate(heal_messages, max_tokens=self.max_tokens)
+            raw = await self._llm(budget, heal_messages, max_tokens=self.max_tokens)
             heal_graph = parse_graph(raw)
-            validate_graph(heal_graph, tool_names)
+            restrict_heal_graph(heal_graph, graph, {sr.step_id for sr in failed})
+            validate_graph(heal_graph, tool_names, max_steps=self.limits.max_steps)
 
             # Inject already-succeeded results so the micro-DAG can reference them
             heal_result = await execute_graph(
                 heal_graph, tool_map, result.prompt,
                 enable_speculation=False,
+                budget=budget,
             )
 
             healed_ok = [sr for sr in heal_result.steps if sr.status == StepStatus.SUCCESS]
@@ -325,12 +339,14 @@ class SIR:
                 result.steps = merge_healed_results(result.steps, heal_result.steps)
                 result.healed = True
                 # Re-execute skipped downstream steps that now have their deps healed
-                result = await self._replay_skipped(result, graph, tool_map)
+                result = await self._replay_skipped(result, graph, tool_map, budget)
                 # Update final_result
                 succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
                 if graph.final_step and graph.final_step in succeeded:
                     result.final_result = succeeded[graph.final_step]
                 logger.info("Self-healing: repaired %d step(s)", len(healed_ok))
+        except BudgetExceededError:
+            raise
         except Exception as exc:
             logger.warning("Self-healing failed: %s", exc)
 
@@ -341,6 +357,7 @@ class SIR:
         result: GraphResult,
         graph: ActionGraph,
         tool_map: dict[str, ToolSpec],
+        budget: RunBudget,
     ) -> GraphResult:
         """Re-execute steps that were skipped due to failed deps, now that deps are healed."""
         from sir.graph import resolve_refs
@@ -363,7 +380,7 @@ class SIR:
                         continue
                     resolved = resolve_refs(step.args, succeeded)
                     try:
-                        res = await tool_fn(**resolved)
+                        res = await budget.call_tool(tool_fn, resolved)
                         new_sr = StepResult(
                             step_id=sid, tool=step.tool, args=resolved,
                             status=StepStatus.SUCCESS, result=res, healed=True,
@@ -376,6 +393,8 @@ class SIR:
                         succeeded[sid] = res
                         skipped_ids.discard(sid)
                         changed = True
+                    except BudgetExceededError:
+                        raise
                     except Exception as exc:
                         logger.warning("Replay of %s failed: %s", sid, exc)
 
@@ -395,12 +414,13 @@ class SIR:
         prior = await self.memory.find(prompt) if self.memory else None
         messages = compile_prompt(tools, prompt, prior_logic=prior, tool_mode=self.tool_mode)
         kwargs.setdefault("max_tokens", self.max_tokens)
-        graph = await self._generate_graph(messages, tool_names, **kwargs)
+        graph = await self._generate_graph(messages, tool_names, RunBudget(self.limits), **kwargs)
 
         if self.enable_optimizer:
             graph, _ = optimize_graph(graph, tool_names)
 
-        compiled = compile_graph(graph, prompt, sorted(tool_names))
+        # The .sirx file records only the tools this plan uses
+        compiled = compile_graph(graph, prompt, sorted(graph_tools(graph)))
         compiled.save(path)
         logger.info("Compiled DAG saved to %s (%d steps)", path, len(graph.steps))
         return compiled
@@ -411,30 +431,66 @@ class SIR:
         tools: list[ToolSpec],
         *,
         enable_speculation: bool = True,
+        limits: Limits | None = None,
     ) -> GraphResult:
-        """Execute a pre-compiled .sirx DAG with zero LLM calls."""
-        compiled = CompiledDAG.load(path)
-        tool_map = {t.name: t for t in tools}
+        """Execute a pre-compiled .sirx DAG with zero LLM calls.
 
-        missing = set(compiled.tool_names) - set(tool_map.keys())
+        ``limits`` applies the tool limits (timeouts, concurrency, tool-call
+        budget, ``max_steps``); the defaults of ``Limits`` apply if omitted.
+        """
+        compiled = CompiledDAG.load(path)
+        allowed = set(compiled.tool_names)
+        budget = RunBudget(limits)
+        max_steps = budget.limits.max_steps
+        if max_steps is not None and len(compiled.graph.steps) > max_steps:
+            raise CompiledDAGError(f"Compiled DAG has {len(compiled.graph.steps)} steps, max_steps is {max_steps}")
+
+        undeclared = graph_tools(compiled.graph) - allowed
+        if undeclared:
+            raise CompiledDAGError(f"Compiled DAG uses tools it does not declare: {sorted(undeclared)}")
+        provided = {t.name: t for t in tools}
+        missing = allowed - provided.keys()
         if missing:
             raise CompiledDAGError(f"Compiled DAG requires tools not provided: {sorted(missing)}")
+        # Only the declared tools are reachable, even if more were passed
+        tool_map = {name: provided[name] for name in allowed}
 
         return await execute_graph(
             compiled.graph, tool_map, compiled.prompt,
             enable_speculation=enable_speculation,
+            budget=budget,
         )
 
-    async def _generate_graph(self, messages, tool_names, **kwargs):
+    async def _llm(self, budget: RunBudget, messages: list[dict[str, str]], *,
+                   json_mode: bool = True, **kwargs: Any) -> str:
+        """The single path to the provider: budget, timeout, token accounting.
+
+        Providers receive ``max_tokens``, ``timeout`` (seconds or None) and
+        ``json_mode`` (True when the answer must be a JSON graph).
+        """
+        budget.charge_llm_call()
+        timeout = self.limits.llm_timeout
+        call = self.provider.generate(messages, timeout=timeout, json_mode=json_mode, **kwargs)
+        try:
+            raw = await (asyncio.wait_for(call, timeout) if timeout else call)
+        except asyncio.TimeoutError:
+            raise TimeoutError(f"LLM request timed out after {timeout:g} s") from None
+        budget.charge_llm_tokens(self.provider.last_input_tokens + self.provider.last_output_tokens)
+        return raw
+
+    async def _generate_graph(self, messages, tool_names, budget: RunBudget, **kwargs):
         """Ask the provider for a graph, retrying on any failure.
 
         Raises ``ProviderError`` if the last attempt failed in the provider,
-        ``GraphValidationError`` if it returned output that is not a valid graph.
+        ``GraphValidationError`` if it returned output that is not a valid graph,
+        ``BudgetExceededError`` as soon as a budget runs out.
         """
         last_err: SIRError | None = None
         for attempt in range(max(self.llm_retries, 0) + 1):
             try:
-                raw = await self.provider.generate(messages, **kwargs)
+                raw = await self._llm(budget, messages, **kwargs)
+            except BudgetExceededError:
+                raise
             except Exception as exc:
                 last_err = ProviderError(f"LLM provider call failed: {exc}")
                 last_err.__cause__ = exc
@@ -442,7 +498,7 @@ class SIR:
                 self._last_raw_output = raw
                 try:
                     graph = parse_graph(raw)
-                    validate_graph(graph, tool_names)
+                    validate_graph(graph, tool_names, max_steps=self.limits.max_steps)
                     return graph
                 except GraphValidationError as exc:
                     last_err = exc

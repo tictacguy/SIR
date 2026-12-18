@@ -162,9 +162,20 @@ def parse_graph(raw: str) -> ActionGraph:
     return ActionGraph.model_validate(data)
 
 
+def graph_tools(graph: ActionGraph) -> set[str]:
+    """Names of all tools a graph can call, alternatives included."""
+    return {s.tool for s in graph.steps} | {a.tool for s in graph.steps for a in s.alternatives}
+
+
 # ── Validation (lenient mode: fix what we can, reject only fatal) ───
 
-def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
+def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | None = None) -> None:
+    """Repair what can be repaired in place; raise GraphValidationError otherwise.
+
+    Steps and alternatives that name unknown tools are removed, unknown
+    dependencies dropped, duplicate ids removed, cycles broken. A graph with
+    no valid step, or with more than ``max_steps`` steps, is rejected.
+    """
     ids = {s.id for s in graph.steps}
 
     # Remove steps with unknown tools instead of crashing
@@ -173,6 +184,11 @@ def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
         if step.tool not in tool_names:
             logger.warning("Removing step %s: unknown tool '%s'", step.id, step.tool)
             continue
+        # Alternatives may only use known tools too
+        for alt in step.alternatives:
+            if alt.tool not in tool_names:
+                logger.warning("Removing alternative '%s' of step %s: unknown tool", alt.tool, step.id)
+        step.alternatives = [a for a in step.alternatives if a.tool in tool_names]
         # Remove unknown dependencies
         step.depends_on = [d for d in step.depends_on if d in ids]
         valid_steps.append(step)
@@ -181,6 +197,8 @@ def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
 
     if not graph.steps:
         raise GraphValidationError("No valid steps after filtering unknown tools")
+    if max_steps is not None and len(graph.steps) > max_steps:
+        raise GraphValidationError(f"Plan has {len(graph.steps)} steps, max_steps is {max_steps}")
 
     # Remove duplicate step IDs (keep first)
     seen_ids: set[str] = set()

@@ -17,7 +17,7 @@
 
 ---
 
-SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching, speculative execution, and DAG branching.
+SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **single inference call**. The LLM produces an entire **Directed Acyclic Graph (DAG)** of actions in one shot. SIR then executes it locally with parallelism, fan-out, retry, conditional branching and DAG branching. Each step starts as soon as the steps it depends on have finished.
 
 🌐 Visit the [SIR website](https://tictacguy.github.io/SIRAgent/) for a clear and easy introduction.
 
@@ -35,6 +35,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Cross-Agent DAG Federation](#cross-agent-dag-federation)
 - [Providers](#providers)
 - [Configuration](#configuration)
+- [Limits and Budgets](#limits-and-budgets)
 - [Errors](#errors)
 - [CLI](#cli)
 - [Web Dashboard](#web-dashboard)
@@ -61,7 +62,6 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 <tr><td>Adaptive tool selection</td><td align="center">Yes (slow)</td><td align="center">Yes (slow)</td><td align="center">No, hardcoded</td><td align="center"><strong>Yes (1 call)</strong></td></tr>
 <tr><td>Conditional branching</td><td align="center">Via LLM re-call</td><td align="center">Via LLM re-call</td><td align="center">No</td><td align="center"><strong>Local eval</strong></td></tr>
 <tr><td>Fan-out (map-reduce)</td><td align="center">Manual</td><td align="center">Manual</td><td align="center">No</td><td align="center"><strong>Built-in</strong></td></tr>
-<tr><td>Speculative execution</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
 <tr><td>DAG branching (multi-path)</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
 <tr><td>Post-execution reasoning</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes (same session)</strong></td></tr>
 <tr><td>Post-LLM graph optimization</td><td align="center">No</td><td align="center">No</td><td align="center">No</td><td align="center"><strong>Yes</strong></td></tr>
@@ -135,7 +135,7 @@ sir.run(prompt, tools)
 | 2. Prompt Compilation            |  Compressed tool schemas + memory
 | 3. Single LLM Call               |  One inference -> full action graph
 | 4. Graph Optimization            |  Dead-step elimination, dedup, dep inference
-| 5. Parallel Graph Execution      |  Topological sort -> async + speculative
+| 5. Parallel Graph Execution      |  Each step starts when its deps finish
 | 6. Reasoning Pass (if needed)    |  LLM reasons on real tool results
 | 7. Evolutionary Scoring          |  Score steps, deprecate bad ones
 | 8. Memory Persistence            |  Save to dags.bin
@@ -186,9 +186,9 @@ After the LLM generates the DAG, SIR runs three compiler passes before execution
 - **Dead-step elimination** -- removes steps whose output is never referenced
 - **Duplicate merge** -- merges steps calling the same tool with identical args
 
-### Speculative Execution
+### Dependency-Driven Scheduling
 
-While the current layer executes, SIR speculatively launches steps from the next layer if their dependencies are already available. This reduces total wall time on deep DAGs.
+Each step starts as soon as all the steps it depends on (`d`) have finished, without waiting for unrelated steps that are still running. A step never starts before its dependencies, and it runs once (retries aside). The `enable_speculation` setting (default `True`) controls this; the name is kept for compatibility. With `enable_speculation=False`, steps run in layers, and a layer starts only when the whole previous layer has finished.
 
 ### Reasoning Pass
 
@@ -308,6 +308,13 @@ Supports both `$sN.result` references and inline arrays:
 ```json
 {"id":"s1","t":"unreliable_api","a":{"url":"..."},"r":3}
 ```
+
+### Tool Arguments and Allowed Tools
+Before a tool runs, SIR checks the arguments against the function signature: required parameters must be present, unknown parameters are rejected unless the function takes `**kwargs`, and parameters annotated as `str`, `int`, `float`, `bool`, `list` or `dict` must have a value of that type. An `int` passed to a `float` parameter becomes a float, and a number passed to a `str` parameter becomes its string form. Parameters with other annotations (`Any`, `Optional[...]`, unions, custom classes) or none are not checked.
+
+A failed check marks the step as failed with a `ToolArgumentError` message, without calling the tool and without retries, so self-healing can repair it. You can run the same check yourself with `my_tool.validate_args({...})`.
+
+Only the tools passed to `run` can be called, by the plan, by alternatives and by self-healing. A `.sirx` file records the tools its graph uses, and `run_compiled` refuses a file whose graph calls any other tool.
 
 ## Cross-Agent DAG Federation
 
@@ -431,6 +438,8 @@ class MyProvider(LLMProvider):
         return await my_custom_llm(messages)
 ```
 
+SIR calls `generate` with `max_tokens`, `timeout` (seconds, or `None`) and `json_mode` (`True` when the answer must be a JSON graph, `False` for the reasoning pass). Use the ones your backend supports and ignore the rest. SIR also enforces `Limits.llm_timeout` around the call. Call `self._track_tokens(input_tokens, output_tokens)` after each request if you want the token budget to count your provider.
+
 ## Configuration
 
 ```python
@@ -440,15 +449,46 @@ sir = SIR(
     memory_path="dags.bin",           # binary memory file
     enable_memory=True,               # toggle memory system
     enable_optimizer=True,            # toggle graph compression
-    enable_speculation=True,          # toggle speculative execution
+    enable_speculation=True,          # start steps as soon as their deps finish
     enable_reasoning=True,            # toggle reasoning pass
     tool_mode="adaptive",             # "adaptive" | "strict" | "required"
     deprecation_threshold=3.0,        # score below this -> deprecated
     similarity_threshold=0.78,        # semantic memory match threshold
     max_tokens=4096,                  # LLM output limit
     llm_retries=2,                    # retry on LLM/parse failure
+    limits=Limits(),                  # timeouts, plan size, concurrency, budgets
 )
 ```
+
+## Limits and Budgets
+
+Every run is bounded by a `Limits` object. Pass your own to change the defaults; `None` turns a limit off.
+
+```python
+from sir import SIR, Limits
+
+sir = SIR(limits=Limits(
+    llm_timeout=300,      # seconds per LLM request
+    tool_timeout=120,     # seconds per tool call
+    max_steps=50,         # steps in a plan or a repair graph
+    max_concurrency=8,    # tool calls running at the same time
+    max_llm_calls=10,     # LLM calls per run: planning, retries, healing, reasoning
+    max_llm_tokens=None,  # input + output tokens per run, as reported by the provider
+    max_tool_calls=500,   # tool calls per run, every foreach item and retry included
+))
+```
+
+The values above are the defaults. A run usually needs one to five LLM calls, so the defaults only stop runs that have gone wrong, for example a planner that never returns a valid graph or a `foreach` over a very long list returned by a tool.
+
+| Limit | When it is reached |
+|---|---|
+| `llm_timeout` | The request is abandoned. During planning this counts as a failed attempt; after the last retry, `ProviderError` is raised. The reasoning pass and self-healing log a warning and the run continues. |
+| `tool_timeout` | The step fails with a timeout message, and retries apply. A synchronous tool runs in a thread that Python cannot stop, so the thread finishes in the background. |
+| `max_steps` | A longer plan is rejected like an invalid one (`GraphValidationError` after the retries). A longer repair graph is discarded. `run_compiled` raises `CompiledDAGError`. |
+| `max_concurrency` | Further tool calls wait for a free slot. The timeout starts when the call starts. |
+| `max_llm_calls`, `max_llm_tokens`, `max_tool_calls` | `BudgetExceededError` is raised and the run stops. Steps still running are cancelled. The token budget is checked after each call, so the call that crosses it has already happened. |
+
+`run_compiled` takes `limits=` too and applies the tool limits. Federated child agents use their own `limits`; for the parent, each delegation is one tool call subject to `tool_timeout`.
 
 ## Errors
 
@@ -460,7 +500,9 @@ Every exception SIR raises on purpose derives from `SIRError`, and all of them c
 | `PlanningError` | The planner did not produce a usable graph. Base class of `GraphValidationError`. |
 | `GraphValidationError` | After all `llm_retries`, the last model output was not a valid graph: no JSON object, only unknown tools, wrong field types, or a cycle that cannot be repaired. Still importable from `sir.graph`. |
 | `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
-| `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
+| `ToolArgumentError` | Arguments for a tool do not match its signature. During a run it is recorded on the failed step, not raised. Also a `TypeError`. |
+| `BudgetExceededError` | A run reached `max_llm_calls`, `max_llm_tokens` or `max_tool_calls`. `limit`, `used` and `allowed` tell which and by how much. |
+| `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, its graph calls a tool it does not declare, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
 
 Failing tools do not raise. The step is marked `StepStatus.FAILED` with the error message, self-healing may repair it, and the run returns a `GraphResult`. Failures of the reasoning pass and of self-healing are logged as warnings and the run continues with the tool results.
 
