@@ -20,6 +20,7 @@ nav:
   - API reference:
       - SIR: reference/sir.md
       - Tools: reference/tools.md
+      - MCP tools: reference/mcp.md
       - Limits: reference/limits.md
       - Results: reference/results.md
       - Federation: reference/federation.md

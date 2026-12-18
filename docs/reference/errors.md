@@ -12,6 +12,8 @@
 
 ::: sir.ToolNotApprovedError
 
+::: sir.MCPToolError
+
 ::: sir.BudgetExceededError
 
 ::: sir.CompiledDAGError

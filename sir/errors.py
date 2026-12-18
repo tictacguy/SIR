@@ -56,6 +56,15 @@ class ToolNotApprovedError(SIRError):
     """
 
 
+class MCPToolError(SIRError):
+    """A tool from an MCP server failed, or could not be called.
+
+    Raised by the tools that ``sir.mcp.mcp_tools`` yields: when the server
+    reports an error, asks for user input, or the session is already closed.
+    During a run it is recorded on the failed step like any tool error.
+    """
+
+
 class BudgetExceededError(SIRError):
     """A run reached one of its budgets in ``Limits``.
 
