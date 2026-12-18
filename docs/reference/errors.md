@@ -10,6 +10,8 @@
 
 ::: sir.ToolArgumentError
 
+::: sir.ToolNotApprovedError
+
 ::: sir.BudgetExceededError
 
 ::: sir.CompiledDAGError
