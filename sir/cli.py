@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
+import importlib.util
 import sys
 from pathlib import Path
 from typing import Any
@@ -52,6 +52,8 @@ def _load_tools_from_module(module_path: str) -> list[ToolSpec]:
     """Import a Python file and collect all ToolSpec objects."""
     path = Path(module_path).resolve()
     spec = importlib.util.spec_from_file_location("_sir_tools", path)
+    if spec is None or spec.loader is None:
+        raise click.ClickException(f"Cannot load tools from {path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return [v for v in vars(mod).values() if isinstance(v, ToolSpec)]
