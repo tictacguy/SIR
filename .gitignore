@@ -21,6 +21,10 @@
 !tests/
 !tests/**
 
+# Allow evaluation harness
+!evals/
+!evals/**
+
 # Allow docs site
 !docs/
 !docs/**
@@ -31,3 +35,6 @@ __pycache__/
 *.egg-info/
 *.bin
 .env
+evals/results/**/*.memory/
+evals/results/**/*.pause
+evals/results/**/*.log
