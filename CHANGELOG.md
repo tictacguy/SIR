@@ -20,6 +20,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - Planning failures are typed. When all retries fail, `run`, `arun`, `arun_stream` and `compile` raise `ProviderError` if the last attempt failed in the provider, and `GraphValidationError` if the model output was not a valid graph. Before, they re-raised whatever the last attempt raised, for example a `ConnectionError` from the HTTP client or a pydantic `ValidationError`. Code that caught those specific types should catch `ProviderError` or `GraphValidationError`, or `SIRError` for both.
 - The repository moved to [tictacguy/SIRAgent](https://github.com/tictacguy/SIRAgent) and the website to [tictacguy.github.io/SIRAgent](https://tictacguy.github.io/SIRAgent/). The package metadata now points to the new URLs. The old addresses redirect.
 - README: documentation for federation, website badge, quoted install commands for shells like zsh, instructions for installing from the repository, and an explicit license section.
+- Releases are built and uploaded to PyPI by a GitHub Actions workflow with Trusted Publishing, after a maintainer publishes a GitHub release and approves the deployment. No PyPI token is stored. See [docs/releasing.md](docs/releasing.md).
 - Small wording fixes in docstrings, CLI help, the web dashboard and the website. Failed-step notes in the evolutionary memory now read `auto: failed: <error>`.
 
 ### Fixed
