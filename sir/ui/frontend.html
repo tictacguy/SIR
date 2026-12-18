@@ -164,8 +164,8 @@ select.input-field{cursor:pointer;appearance:none}
           <textarea class="input-field" id="prompt" placeholder="Search AI news, summarize, and translate to Italian..."></textarea>
         </div>
         <div class="input-group">
-          <label>Tools file</label>
-          <input class="input-field" id="tools-path" placeholder="tools.py" value="tools.py">
+          <label>Tools</label>
+          <div class="input-field" id="tools-info">Loading...</div>
         </div>
       </div>
 
@@ -279,6 +279,33 @@ select.input-field{cursor:pointer;appearance:none}
 </div>
 
 <script>
+// Access token from the link printed by `sir ui` (#token=...). It is kept in
+// memory only and removed from the address bar.
+var SIR_TOKEN = (function() {
+  var m = /[#&]token=([^&]+)/.exec(location.hash);
+  if (m) {
+    history.replaceState(null, '', location.pathname + location.search);
+    sessionStorage.setItem('sir-token', decodeURIComponent(m[1]));
+  }
+  return sessionStorage.getItem('sir-token') || '';
+})();
+
+function apiGet(path) {
+  return fetch(path, {headers: {'X-SIR-Token': SIR_TOKEN}}).then(function(r) {
+    if (r.status === 401) throw new Error('Open the dashboard with the link printed by "sir ui".');
+    return r.json();
+  });
+}
+
+function loadTools() {
+  var el = document.getElementById('tools-info');
+  apiGet('/api/tools').then(function(data) {
+    el.textContent = data.tools.length
+      ? data.tools.map(function(t) { return t.name; }).join(', ') + (data.source ? '  (' + data.source + ')' : '')
+      : 'No tools loaded. Restart with: sir ui --tools path/to/tools.py';
+  }).catch(function(err) { el.textContent = err.message; });
+}
+document.addEventListener('DOMContentLoaded', loadTools);
 var ws = null;
 
 var providerDefaults = {
@@ -337,10 +364,9 @@ function setStatus(state, text) {
 
 function runDAG() {
   var prompt = document.getElementById('prompt').value.trim();
-  var toolsPath = document.getElementById('tools-path').value.trim();
   var provider = document.getElementById('provider').value;
   var model = document.getElementById('model').value.trim();
-  if (!prompt || !toolsPath) return;
+  if (!prompt) return;
 
   document.getElementById('reasoning-result').style.display = 'none';
   document.getElementById('final-result').style.display = 'none';
@@ -361,8 +387,8 @@ function runDAG() {
 
   ws.onopen = function() {
     ws.send(JSON.stringify({
+      token: SIR_TOKEN,
       prompt: prompt,
-      tools_module: toolsPath,
       model: model,
       provider: provider,
       api_key: document.getElementById('api-key').value.trim() || null,
@@ -488,7 +514,7 @@ function buildMemLayers(steps) {
 }
 
 function loadMemory() {
-  fetch('/api/memory').then(function(r) { return r.json(); }).then(function(data) {
+  apiGet('/api/memory').then(function(data) {
     var list = document.getElementById('memory-list');
     list.innerHTML = '<div class="memory-list-title">Stored DAGs (' + data.records.length + ')</div>';
     if (!data.records.length) {
@@ -512,7 +538,7 @@ function loadMemory() {
 }
 
 function loadMemoryDetail(logicId) {
-  fetch('/api/memory/' + logicId).then(function(r) { return r.json(); }).then(function(rec) {
+  apiGet('/api/memory/' + encodeURIComponent(logicId)).then(function(rec) {
     var detail = document.getElementById('memory-detail');
 
     var html = '<div class="mem-detail-header"><h3>' + escapeHtml(rec.prompt) + '</h3>' +
