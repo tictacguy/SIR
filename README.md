@@ -326,6 +326,21 @@ Substituted values come from other tools and from the model, so treat them as un
 {"id":"s1","t":"unreliable_api","a":{"url":"..."},"r":3}
 ```
 
+### Self-Healing
+When steps fail after their retries, SIR asks the model for a small repair graph in one more LLM call. The model sees the failed steps with their arguments and errors, and the results of the steps that succeeded, all marked as untrusted data. A repair can only replace failed steps or add new ones: steps that succeeded keep their results and are not called again. The repair runs on top of those results, and the steps below the repaired ones, which were skipped, then run as planned.
+
+By default there is one repair round. `Limits` sets more, and bounds what they cost:
+
+```python
+sir = SIR(limits=Limits(
+    max_heal_rounds=3,      # repair rounds per run; None repeats until nothing fails or a budget is reached
+    max_heal_steps=5,       # steps in one repair graph (default: max_steps)
+    max_heal_tokens=4000,   # tokens self-healing may use per run
+))
+```
+
+Each round repairs the steps that are still failed, including repair steps of earlier rounds, and the model sees the errors of the previous attempt. A repair larger than `max_heal_steps` is discarded. When `max_heal_tokens` is used up, no new round starts and the run returns what it has. Every round is also an LLM call within `max_llm_calls`. Turn self-healing off with `SIR(enable_healing=False)`.
+
 ### Tool Arguments and Allowed Tools
 Before a tool runs, SIR checks the arguments against the function signature: required parameters must be present, unknown parameters are rejected unless the function takes `**kwargs`, and parameters annotated as `str`, `int`, `float`, `bool`, `list` or `dict` must have a value of that type. An `int` passed to a `float` parameter becomes a float, and a number passed to a `str` parameter becomes its string form. Parameters with other annotations (`Any`, `Optional[...]`, unions, custom classes) or none are not checked.
 
@@ -536,6 +551,9 @@ sir = SIR(limits=Limits(
     max_llm_calls=10,     # LLM calls per run: planning, retries, healing, reasoning
     max_llm_tokens=None,  # input + output tokens per run, as reported by the provider
     max_tool_calls=500,   # tool calls per run, every foreach item and retry included
+    max_heal_rounds=1,    # self-healing rounds per run
+    max_heal_steps=None,  # steps in one repair graph (None: max_steps applies)
+    max_heal_tokens=None, # tokens self-healing may use per run
 ))
 ```
 
@@ -547,6 +565,7 @@ The values above are the defaults. A run usually needs one to five LLM calls, so
 | `tool_timeout` | The step fails with a timeout message, and retries apply. A synchronous tool runs in a thread that Python cannot stop, so the thread finishes in the background. |
 | `max_steps` | A longer plan is rejected like an invalid one (`GraphValidationError` after the retries). A longer repair graph is discarded. `run_compiled` raises `CompiledDAGError`. |
 | `max_concurrency` | Further tool calls wait for a free slot. The timeout starts when the call starts. |
+| `max_heal_rounds`, `max_heal_steps`, `max_heal_tokens` | Self-healing stops, or discards a repair that is too large, and the run goes on with the results it has. Nothing is raised. See [Self-Healing](#self-healing). |
 | `max_llm_calls`, `max_llm_tokens`, `max_tool_calls` | `BudgetExceededError` is raised and the run stops. Steps still running are cancelled. The token budget is checked after each call, so the call that crosses it has already happened. |
 
 `run_compiled` takes `limits=` too and applies the tool limits. Federated child agents use their own `limits`; for the parent, each delegation is one tool call subject to `tool_timeout`.
@@ -576,7 +595,8 @@ SIR logs to the `sir` logger. Each record carries the run id (`record.sir_run_id
 | `step.finished` | DEBUG, INFO if failed | `step_id`, `tool`, `status`, `duration_ms` |
 | `mcp.connected` | INFO | `tools` (the allowed names), `offered` (how many tools the server offers) |
 | `tool.approved`, `tool.denied` | INFO, WARNING if the callback failed | `tool`, `step_id`, `reason` (`denied`, `no_callback` or `callback_error`), `error_type` |
-| `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `failed_steps`, `repaired_steps`, `error_type` |
+| `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `round`, `failed_steps`, `repaired_steps`, `error_type` |
+| `heal.stopped` | INFO | `reason` (`max_heal_tokens`), `tokens` |
 | `replay.failed` | WARNING | `step_id`, `error_type` |
 | `reasoning.start`, `reasoning.done`, `reasoning.failed` | INFO, INFO, WARNING | `chars`, `error_type` |
 | `compile.saved` | INFO | `path`, `steps` |
@@ -771,7 +791,7 @@ The following features are under active development.
 
 ### ~~Self-Healing DAGs~~ ✅
 
-~~When a step fails, SIR generates a targeted micro-DAG in one additional LLM call to repair only the broken branch -- without re-executing the entire graph. A natural extension of evolutionary memory applied to runtime fault recovery.~~
+~~When a step fails, SIR generates a targeted micro-DAG in one additional LLM call per round to repair only the broken branch -- without re-executing the entire graph. A natural extension of evolutionary memory applied to runtime fault recovery.~~
 
 ### ~~Compile-Once, Run-Anywhere DAG Caching~~ ✅
 

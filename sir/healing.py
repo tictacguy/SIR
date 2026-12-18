@@ -1,17 +1,19 @@
 """Self-Healing DAGs: targeted micro-DAG repair for failed branches.
 
-When steps fail, SIR generates a minimal repair DAG in one additional LLM
-call that replaces only the broken branch.  Successfully healed results are
-injected back so downstream steps can proceed.
+When steps fail, SIR asks the model for a small repair graph that replaces
+only the failed steps. The repair runs on top of the results so far, and the
+steps below the repaired ones run again as planned. ``SIR`` repeats this in
+rounds, within ``Limits.max_heal_rounds``, ``max_heal_steps`` and
+``max_heal_tokens``.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import logging
 from typing import Any
 
-from sir.graph import parse_graph, validate_graph
 from sir.prompt import fence_tool_data
 from sir.models import ActionGraph, GraphResult, Step, StepResult, StepStatus
 from sir.tool import ToolSpec
@@ -35,8 +37,8 @@ Output ONLY valid compact JSON, same format as SIR:
 
 Rules:
 - Reuse the SAME step IDs as the failed steps so downstream refs still work.
-- You may add NEW intermediate steps (use ids like "h1","h2",...).
-- Do not reuse the id of any other step: such steps are discarded.
+- You may add NEW intermediate steps. Give them new ids: {new_ids}, and so on.
+- Ids already used: {used_ids}. Do not reuse the id of a step that did not fail: such steps are discarded.
 - Use $sN.result to reference already-succeeded steps.
 - Minimise steps. Do NOT re-plan the entire graph.
 - Output MUST be compact JSON, no markdown, no explanation.
@@ -49,24 +51,20 @@ def compile_heal_prompt(
     result: GraphResult,
     graph: ActionGraph,
 ) -> list[dict[str, str]] | None:
-    """Build a healing prompt from execution results. Returns None if nothing to heal."""
+    """Build a healing prompt from execution results. Returns None if nothing to heal.
+
+    ``graph`` is the plan as it stands, with the repairs of earlier rounds.
+    """
     failed = [sr for sr in result.steps if sr.status == StepStatus.FAILED]
     if not failed:
         return None
 
-    succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
+    succeeded, _ = heal_state(result, graph.steps)
     failed_ids = {sr.step_id for sr in failed}
 
-    # Find downstream steps that were skipped because of the failures
-    downstream = [
-        s for s in graph.steps
-        if s.id not in failed_ids
-        and s.id not in succeeded
-        and any(d in failed_ids for d in s.depends_on)
-    ]
-
-    if not failed:
-        return None
+    # Steps below the failures, which did not run
+    below = descendants(failed_ids, graph.steps) - succeeded.keys()
+    downstream = [s for s in graph.steps if s.id in below]
 
     tools_compact = json.dumps(
         [{"n": t.name, "d": t.description,
@@ -77,7 +75,7 @@ def compile_heal_prompt(
 
     # Plan-derived fields (ids, tool names) are trusted. Results, resolved args
     # and error messages come from tools, so they go in a fenced data block.
-    failed_text = "\n".join(f"  {sr.step_id} (tool={sr.tool})" for sr in failed)
+    failed_text = "\n".join(f"  {sid} (tool={tool})" for sid, tool in dict.fromkeys((sr.step_id, sr.tool) for sr in failed))
 
     downstream_text = "\n".join(
         f"  {s.id} (tool={s.tool}, depends_on={s.depends_on})"
@@ -94,6 +92,8 @@ def compile_heal_prompt(
         tools_json=tools_compact,
         failed=failed_text,
         downstream=downstream_text,
+        used_ids=", ".join(s.id for s in graph.steps),
+        new_ids=", ".join(f'"s{n}"' for n in range(_next_step_number(graph.steps), _next_step_number(graph.steps) + 3)),
         data_note=data_note,
     )
     return [
@@ -130,23 +130,45 @@ def restrict_heal_graph(
     heal_graph.steps = kept
 
 
-def merge_healed_results(
-    original_results: list[StepResult],
-    healed_results: list[StepResult],
-) -> list[StepResult]:
-    """Replace failed steps with healed ones, keep everything else."""
-    healed_map = {sr.step_id: sr for sr in healed_results if sr.status == StepStatus.SUCCESS}
-    merged = []
-    for sr in original_results:
-        if sr.step_id in healed_map:
-            healed_sr = healed_map.pop(sr.step_id)
-            healed_sr.healed = True
-            merged.append(healed_sr)
+def _next_step_number(steps: list[Step]) -> int:
+    # References only work for ids of the form sN, so new steps continue that numbering
+    numbers = [int(m.group(1)) for s in steps if (m := re.fullmatch(r"s(\d+)", s.id))]
+    return max(numbers, default=0) + 1
+
+
+def heal_state(result: GraphResult, steps: list[Step]) -> tuple[dict[str, Any], set[str]]:
+    """Split the steps of a run into those that succeeded and the others.
+
+    Returns the results of the steps that succeeded, by id (a list for a
+    ``foreach`` step, whose items must all have succeeded), and the ids of the
+    steps that failed, were skipped or did not run.
+    """
+    foreach = {s.id for s in steps if s.foreach is not None}
+    outcomes: dict[str, list[StepResult]] = {}
+    for sr in result.steps:
+        outcomes.setdefault(sr.step_id, []).append(sr)
+    completed: dict[str, Any] = {}
+    others: set[str] = set()
+    for sid in dict.fromkeys([s.id for s in steps] + list(outcomes)):
+        srs = outcomes.get(sid, [])
+        if srs and all(sr.status == StepStatus.SUCCESS for sr in srs):
+            completed[sid] = [sr.result for sr in srs] if sid in foreach else srs[0].result
         else:
-            merged.append(sr)
-    # Append any new intermediate healing steps (h1, h2, ...)
-    for sr in healed_results:
-        if sr.step_id in healed_map:
-            sr.healed = True
-            merged.append(sr)
-    return merged
+            others.add(sid)
+    return completed, others
+
+
+def descendants(ids: set[str], steps: list[Step]) -> set[str]:
+    """Ids of the steps that depend on ``ids``, directly or through other steps."""
+    children: dict[str, list[str]] = {}
+    for s in steps:
+        for d in s.depends_on:
+            children.setdefault(d, []).append(s.id)
+    found: set[str] = set()
+    todo = list(ids)
+    while todo:
+        for child in children.get(todo.pop(), []):
+            if child not in found:
+                found.add(child)
+                todo.append(child)
+    return found

@@ -12,7 +12,7 @@ from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
 from sir.errors import BudgetExceededError, CompiledDAGError, GraphValidationError, ProviderError, SIRError
 from sir.graph import graph_tools, parse_graph, topological_sort, validate_graph
-from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
+from sir.healing import compile_heal_prompt, descendants, heal_state, restrict_heal_graph
 from sir.limits import Limits, RunBudget
 from sir.log import event, failure, run_context
 from sir.tracing import span
@@ -356,100 +356,96 @@ class SIR:
         budget: RunBudget,
         **kwargs: Any,
     ) -> GraphResult:
-        """Attempt to repair failed branches with a single targeted LLM call."""
-        failed = [sr for sr in result.steps if sr.status == StepStatus.FAILED]
-        if not failed:
-            return result
+        """Repair failed steps in rounds, within the self-healing limits.
 
-        heal_messages = compile_heal_prompt(tools, result, graph)
-        if not heal_messages:
-            return result
+        Each round asks the model for a repair graph for the steps that are
+        still failed, then runs it, with the steps below them, on top of the
+        results so far. Rounds stop when no step fails, at
+        ``max_heal_rounds``, or when ``max_heal_tokens`` is used up.
+        """
+        limits = self.limits
+        tokens_at_start = budget.llm_tokens
+        plan = graph
+        rounds = 0
+        while limits.max_heal_rounds is None or rounds < limits.max_heal_rounds:
+            failed = {sr.step_id for sr in result.steps if sr.status == StepStatus.FAILED}
+            if not failed:
+                break
+            spent = budget.llm_tokens - tokens_at_start
+            if limits.max_heal_tokens is not None and spent >= limits.max_heal_tokens:
+                event("heal.stopped", "Self-healing stopped: %d tokens used, max_heal_tokens is %d",
+                      spent, limits.max_heal_tokens, reason="max_heal_tokens", tokens=spent)
+                break
+            rounds += 1
+            try:
+                plan = await self._heal_round(rounds, result, plan, failed, tools, budget)
+            except BudgetExceededError:
+                raise
+            except Exception as exc:
+                failure("heal.failed", "Self-healing failed", error=exc, round=rounds)
 
-        tool_map = {t.name: t for t in tools}
-        tool_names = set(tool_map.keys())
-
-        try:
-            event("heal.start", "Self-healing: repairing %d failed step(s)", len(failed),
-                  failed_steps=[sr.step_id for sr in failed])
-            raw = await self._llm(budget, heal_messages, max_tokens=self.max_tokens)
-            heal_graph = parse_graph(raw)
-            restrict_heal_graph(heal_graph, graph, {sr.step_id for sr in failed})
-            validate_graph(heal_graph, tool_names, max_steps=self.limits.max_steps)
-
-            # Inject already-succeeded results so the micro-DAG can reference them
-            heal_result = await execute_graph(
-                heal_graph, tool_map, result.prompt,
-                enable_speculation=False,
-                budget=budget,
-                deterministic=self.deterministic,
-            )
-
-            healed_ok = [sr for sr in heal_result.steps if sr.status == StepStatus.SUCCESS]
-            if healed_ok:
-                result.steps = merge_healed_results(result.steps, heal_result.steps)
-                result.healed = True
-                # Re-execute skipped downstream steps that now have their deps healed
-                result = await self._replay_skipped(result, graph, tool_map, budget)
-                # Update final_result
-                succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
-                if graph.final_step and graph.final_step in succeeded:
-                    result.final_result = succeeded[graph.final_step]
-                event("heal.done", "Self-healing: repaired %d step(s)", len(healed_ok),
-                      repaired_steps=[sr.step_id for sr in healed_ok])
-        except BudgetExceededError:
-            raise
-        except Exception as exc:
-            failure("heal.failed", "Self-healing failed", error=exc)
-
+        completed, _ = heal_state(result, plan.steps)
+        if graph.final_step in completed:
+            result.final_result = completed[graph.final_step]
         return result
 
-    async def _replay_skipped(
+    async def _heal_round(
         self,
+        round_no: int,
         result: GraphResult,
-        graph: ActionGraph,
-        tool_map: dict[str, ToolSpec],
+        plan: ActionGraph,
+        failed: set[str],
+        tools: list[ToolSpec],
         budget: RunBudget,
-    ) -> GraphResult:
-        """Re-execute steps that were skipped due to failed deps, now that deps are healed."""
-        from sir.graph import resolve_refs
+    ) -> ActionGraph:
+        """One repair round. Updates ``result.steps`` and returns the plan with the repair applied."""
+        tool_map = {t.name: t for t in tools}
+        heal_messages = compile_heal_prompt(tools, result, plan)
+        if not heal_messages:
+            return plan
+        event("heal.start", "Self-healing: repairing %d failed step(s)", len(failed),
+              failed_steps=sorted(failed), round=round_no)
+        raw = await self._llm(budget, heal_messages, max_tokens=self.max_tokens)
+        repair = parse_graph(raw)
+        restrict_heal_graph(repair, plan, failed)
+        completed, unfinished = heal_state(result, plan.steps)
+        validate_graph(repair, set(tool_map), max_steps=self.limits.max_heal_steps or self.limits.max_steps,
+                       external=completed.keys() | unfinished)
 
-        succeeded = {sr.step_id: sr.result for sr in result.steps if sr.status == StepStatus.SUCCESS}
-        skipped_ids = {sr.step_id for sr in result.steps if sr.status == StepStatus.SKIPPED}
-        step_map = {s.id: s for s in graph.steps}
+        # The plan with the repair applied: failed steps replaced where they
+        # were, new steps at the end
+        repair_steps = {s.id: s for s in repair.steps}
+        steps = [repair_steps.get(s.id, s) for s in plan.steps]
+        steps += [s for s in repair.steps if s.id not in unfinished]
+        plan = plan.model_copy(update={"steps": steps})
 
-        changed = True
-        while changed:
-            changed = False
-            for sid in list(skipped_ids):
-                step = step_map.get(sid)
-                if not step:
-                    continue
-                # Check if all deps are now satisfied
-                if all(d in succeeded for d in step.depends_on):
-                    tool_fn = tool_map.get(step.tool)
-                    if not tool_fn:
-                        continue
-                    resolved = resolve_refs(step.args, succeeded)
-                    try:
-                        res = await budget.call_tool(tool_fn, resolved, sid)
-                        new_sr = StepResult(
-                            step_id=sid, tool=step.tool, args=resolved,
-                            status=StepStatus.SUCCESS, result=res, healed=True,
-                        )
-                        # Replace the skipped entry
-                        result.steps = [
-                            new_sr if sr.step_id == sid else sr
-                            for sr in result.steps
-                        ]
-                        succeeded[sid] = res
-                        skipped_ids.discard(sid)
-                        changed = True
-                    except BudgetExceededError:
-                        raise
-                    except Exception as exc:
-                        failure("replay.failed", "Replay of %s failed", sid, error=exc, step_id=sid)
+        # Run the repair and the steps below it, which did not run; the steps
+        # that succeeded keep their results and are not called again
+        rerun = repair_steps.keys() | (descendants(set(repair_steps), steps) - completed.keys())
+        repair_run = await execute_graph(
+            plan.model_copy(update={"steps": [s for s in steps if s.id in rerun]}),
+            tool_map, result.prompt,
+            enable_speculation=self.enable_speculation,
+            budget=budget,
+            deterministic=self.deterministic,
+            completed=completed,
+            failed=unfinished - rerun,
+        )
 
-        return result
+        outcomes: dict[str, list[StepResult]] = {}
+        for sr in (*[sr for sr in result.steps if sr.step_id not in rerun], *repair_run.steps):
+            outcomes.setdefault(sr.step_id, []).append(sr)
+        for sr in repair_run.steps:
+            sr.healed = sr.status == StepStatus.SUCCESS
+        result.steps = [sr for s in steps for sr in outcomes.get(s.id, [])]
+
+        repaired = [sr.step_id for sr in repair_run.steps
+                    if sr.step_id in repair_steps and sr.status == StepStatus.SUCCESS]
+        if repaired:
+            result.healed = True
+            event("heal.done", "Self-healing: repaired %d step(s)", len(repaired),
+                  repaired_steps=list(dict.fromkeys(repaired)), round=round_no)
+        return plan
 
     # ── Compile-Once, Run-Anywhere ────────────────────────────────
 
