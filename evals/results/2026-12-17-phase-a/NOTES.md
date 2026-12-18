@@ -81,3 +81,19 @@ Run: agents `react` and `react-par`, seeds 0-2, all 28 tasks, both phrasings (84
 
 Metric: success of each agent without faults (this run) against a2-faults20 (same commit apart from row metadata, same tasks and seeds), with 95% Wilson intervals and the difference per category. Secondary: LLM calls and tokens per run. No threshold set in advance.
 - Correction (2026-12-18 10:35): two earlier entries say that the output cap of 4096 tokens was added in A2 (the a2-faults20 caveat, and the "Why" of the A2-baseline pre-registration). That is wrong: the cap was committed during A1 (6b6e35d, entry at 20:35) and A1 ran with it from the restart at 20:36; the 10 runs before stayed far below it. The difference between A1 and A2 for ReAct is that A1 ran from a working tree whose exact state was not recorded (start commit 1b9e6af with local changes), while A2 ran from 179a8fe. The ReAct agent code is the same. The A2-baseline design is unchanged: it removes that uncertainty. Also, the A2-baseline heading says 10:30; the pre-registration was committed at 10:20:36 (1d5fd6e), and the run started at 10:20:45.
+- 11:02:42 A2-baseline finished: 168 rows (react and react-par, 84 each). One server error ("token repeat limit") on the first pass, repeated on the second pass as the protocol says. `ollama_loaded` is `["qwen2.5:3b"]` on 167 rows and empty on the first one (model not loaded yet): no other model was resident during the run. Builds of another project may have run on the machine; time figures are not used. qwen2.5:3b unloaded at 11:04.
+
+## A2-baseline results (11:10, 2026-12-18)
+
+Same commit apart from row metadata (4123502 against 179a8fe), same tasks, seeds and model as a2-faults20. 95% Wilson intervals; the interval of the difference uses Newcombe's hybrid score method.
+
+| Agent | No faults (A2-baseline) | 20% tool faults (a2-faults20) | Difference |
+|---|---|---|---|
+| react | 64/84 = 76.2% [66.1, 84.0] | 49/84 = 58.3% [47.7, 68.3] | 17.9 points [3.7, 31.1] |
+| react-par | 65/84 = 77.4% [67.4, 85.0] | 49/84 = 58.3% [47.7, 68.3] | 19.0 points [4.9, 32.2] |
+
+By category, no faults against faults. react: single 12/12 vs 8/12, parallel 14/18 vs 10/18, chain 14/18 vs 14/18, fanout 11/18 vs 8/18, adaptive 13/18 vs 9/18. react-par: single 12/12 vs 8/12, parallel 14/18 vs 12/18, chain 13/18 vs 11/18, fanout 16/18 vs 9/18, adaptive 10/18 vs 9/18.
+
+Medians per run without faults: react 4 LLM calls and 1997 tokens, react-par 3 calls and 1596 tokens.
+
+Reading: on one commit, 20% transient tool faults cost both ReAct agents between about 4 and 32 points of success; the intervals of the difference exclude 0. The fault-free figures match A1 (react 63/84, react-par 65/84), so the A1 numbers were not distorted by the unrecorded working tree.

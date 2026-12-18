@@ -6,7 +6,7 @@
 
 SIR asks an LLM for a complete graph of tool calls in a single inference and then executes it locally. Earlier measurements of SIR counted LLM calls, tokens and time on five tasks, but never checked whether the answers were correct. This study adds that check. We build a deterministic tool world with 14 tasks whose answers are known, and compare SIR against two ReAct baselines that share the same tools and model: one tool call per turn, and several tool calls per turn. We measure task success with 95% intervals, LLM calls, tokens and wall time over several seeds, and run ablations of SIR's reasoning pass, self-healing, optimizer and evolutionary memory. All runs use a small open model (qwen2.5:3b) on a laptop, so the findings describe small models and may not transfer to larger ones. Building the evaluation also exposed four defects in SIR itself, which we report and fix before measuring the fixed version.
 
-Findings so far (phase A, qwen2.5:3b). With this model SIR almost never produces a usable plan: 0 of 84 runs succeed on the current code (A2), against 75.0% and 77.4% for the two ReAct agents in A1. The main cause is the shape of the model's output, usually a single step without the list of steps. A parser that repairs that shape, and nothing else, lifts SIR to 13.1% (A3), all of it on single-tool tasks; on tasks that need more than one call SIR stays at 0, because the model writes one step where several are needed. The ablations planned for SIR were not run: with no multi-step plan getting through, they would measure nothing. Under 20% injected tool failures, ReAct reaches 58.3%; the fault-free baseline on the same code is running, so the size of that drop is not yet measured.
+Findings so far (phase A, qwen2.5:3b). With this model SIR almost never produces a usable plan: 0 of 84 runs succeed on the current code (A2), against 75.0% and 77.4% for the two ReAct agents in A1. The main cause is the shape of the model's output, usually a single step without the list of steps. A parser that repairs that shape, and nothing else, lifts SIR to 13.1% (A3), all of it on single-tool tasks; on tasks that need more than one call SIR stays at 0, because the model writes one step where several are needed. The ablations planned for SIR were not run: with no multi-step plan getting through, they would measure nothing. Under 20% injected tool failures, both ReAct agents drop from about 77% to 58.3%, a loss of 18 to 19 points measured on one commit.
 
 ## 1. Questions
 
@@ -120,15 +120,19 @@ The answer to the registered question: the shape of the plan explains all of SIR
 
 ### 4.3 Transient tool failures
 
-Phase A2-faults20 makes 20% of tool calls fail, decided by the seed, on the A2 code.
+Phase A2-faults20 makes 20% of tool calls fail, decided by the seed, on the A2 code. Phase A2-baseline runs the two ReAct agents without faults on the same code, with only the row metadata added (registered in `NOTES.md` before it started). Differences of two proportions use Newcombe's hybrid score interval.
 
 | Phase | Code | Agent | Success | LLM calls (median) | Tokens (median) |
 |---|---|---|---|---|---|
-| A2-faults20 | 179a8fe | sir | 0/84 = 0.0% [0.0, 4.4] | 3 | 1981 |
+| A2-baseline | 4123502 (179a8fe + row metadata) | react | 64/84 = 76.2% [66.1, 84.0] | 4 | 1997 |
+| A2-baseline | 4123502 (179a8fe + row metadata) | react-par | 65/84 = 77.4% [67.4, 85.0] | 3 | 1596 |
 | A2-faults20 | 179a8fe | react | 49/84 = 58.3% [47.7, 68.3] | 5 | 2481.5 |
 | A2-faults20 | 179a8fe | react-par | 49/84 = 58.3% [47.7, 68.3] | 4 | 2299 |
+| A2-faults20 | 179a8fe | sir | 0/84 = 0.0% [0.0, 4.4] | 3 | 1981 |
 
-SIR is not affected because no plan reaches execution. For ReAct, the only fault-free figures so far come from A1, which ran the harness from a working tree whose exact state was not recorded: the start commit was 1b9e6af with local changes, and the output cap was committed during A1 (6b6e35d) and used from the restart at 20:36. The ReAct agent code is the same as in A2. The comparison with A1 (75.0% and 77.4%) is therefore indicative only: it suggests a drop under faults, but not its size, and the intervals overlap. A fault-free baseline of both ReAct agents on the A2 commit (phase A2-baseline, registered in `NOTES.md`) is running; this section will be updated with it. H3, about SIR's recovery from tool failures, cannot be answered with this model, since SIR does not get to execute plans.
+With 20% of tool calls failing, react loses 17.9 points [3.7, 31.1] and react-par 19.0 points [4.9, 32.2]; both intervals exclude 0. The faulted runs also use more LLM calls and tokens (medians in the table). The fault-free figures on the A2 commit agree with A1 (75.0% and 77.4%), which ran from a working tree whose exact state was not recorded.
+
+SIR is not affected because no plan reaches execution. H3, about SIR's recovery from tool failures, cannot be answered with this model, since SIR does not get to execute plans.
 
 ### 4.4 Ablations
 
@@ -140,5 +144,5 @@ The SIR ablations (no reasoning pass, no self-healing, no optimizer, layered sch
 - A synthetic world with 14 tasks. It isolates the control loop well, but it is not a public benchmark. Public benchmarks that fit a plan-once agent (NESTful, BFCL parallel_multiple) are the next step.
 - ReAct baselines use prompt-level JSON actions, not the model's native function calling.
 - SIR's results here describe a 3B model that rarely writes multi-step plans. They say little about SIR's design with models that do.
-- Phases ran from different commits (section 3.6); each table gives the commit. Comparisons across commits, such as ReAct in A1 against A2-faults20, are indicative only.
+- Phases ran from different commits (section 3.6); each table gives the commit. Comparisons across commits are indicative only; the effect of tool faults is measured within one commit (section 4.3).
 - Wall time is not reported as a result: other projects used the same machine and Ollama server during the runs.
