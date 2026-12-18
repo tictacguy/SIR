@@ -56,7 +56,7 @@ Time metrics and the resident 1b model: rows 1-50 (1b resident) vs rows 51-84 (a
 
 Reading: the shape of the plan explains part of A2's failure, all of it on single-tool tasks. It does not explain the failure on multi-step tasks: with qwen2.5:3b, SIR's planner almost never produces a multi-step plan. A2 and A3 are both reported, labelled.
 - 22:45 harness change for later phases, at the coordinator's request: each row now carries `started_at` and `finished_at` (UTC, ISO 8601) and `ollama_loaded`, the models resident in Ollama when the run started (None if the server cannot be asked). Runs that share the server with another model then show up in the data. A1, A2, A3 and the rest of a2-faults20 run from their own commits and do not have these fields.
-- 23:53 a2-faults20 resumed, with Tommaso's approval, from row 160. Guard at 5 GiB, pause at 00:26, nothing else running.
+- 23:53 a2-faults20 resumed, with the maintainer's approval, from row 160. Guard at 5 GiB, pause at 00:26, nothing else running.
 - 00:10 a2-faults20 complete: 252 rows (sir, react, react-par; seeds 0-2; both phrasings). The driver reached the ablations, which stay paused (a2-ablations.jsonl is empty). qwen2.5:3b unloaded at 00:11.
 
 ## a2-faults20 results (00:15, 2026-12-18)
