@@ -20,7 +20,7 @@ class FakeProvider(LLMProvider):
         self.calls: list[list[dict[str, str]]] = []
 
     async def generate(self, messages, **kwargs):
-        self.calls.append(list(messages))
+        self.calls.append([dict(m) for m in messages])
         if not self._responses:
             raise AssertionError("FakeProvider ran out of scripted responses")
         return self._responses.pop(0)

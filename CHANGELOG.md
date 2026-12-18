@@ -4,6 +4,12 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Security
+- Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
+- A self-healing repair graph can no longer replace steps that did not fail. Before, a repair could reuse the id of a step that had succeeded and overwrite its result with a new call. Steps that try this are now dropped.
+- Failure notes stored in the evolutionary memory are cut to 100 characters on every path.
+- `SECURITY.md` with the private reporting process, and a [threat model](docs/security/threat-model.md).
+
 ## [0.0.4] - 2026-12-18
 
 ### Added
