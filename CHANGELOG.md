@@ -1,8 +1,8 @@
 # Changelog
 
-Notable changes to `sir-agent`. Versions follow the releases published on [PyPI](https://pypi.org/project/sir-agent/).
+Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/) as described in [API stability](docs/api-stability.md), and releases are published on [PyPI](https://pypi.org/project/sir-agent/).
 
-## 0.0.4 (unreleased)
+## [Unreleased]
 
 ### Added
 - Cross-Agent DAG Federation. `Federation` (exported from `sir`) lets a parent SIR instance delegate sub-tasks to child agents. Each child shows up in the parent's plan as a `delegate_<name>` tool, plans and runs its own sub-DAG, and its result flows back through the usual `$sN.result` references. Agents can be added or removed at runtime with `add_agent` and `remove_agent`.
@@ -25,3 +25,5 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 ## 0.0.3 and earlier
 
 See the [commit history](https://github.com/tictacguy/SIRAgent/commits/main).
+
+[Unreleased]: https://github.com/tictacguy/SIRAgent/commits/main
