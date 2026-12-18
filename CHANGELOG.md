@@ -9,6 +9,9 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - `GraphResult.federated`, set to `True` when a result comes from a federated run.
 - An offline test suite in `tests/` that uses a scripted fake provider, so it needs no network access or API keys. Run it with `pip install -e '.[dev]'` and `pytest`.
 
+### Fixed
+- The planner output parser no longer picks a JSON fragment from the model's reasoning. With reasoning models (for example qwen3 through Ollama), the text before the graph can quote pieces of the plan; SIR used to take the first JSON object it found, often a single step's arguments, and the run failed. Text up to `</think>` is now dropped, braces inside JSON strings are handled, and the last object that looks like a graph is used.
+
 ### Changed
 - The repository moved to [tictacguy/SIRAgent](https://github.com/tictacguy/SIRAgent) and the website to [tictacguy.github.io/SIRAgent](https://tictacguy.github.io/SIRAgent/). The package metadata now points to the new URLs. The old addresses redirect.
 - README: documentation for federation, website badge, quoted install commands for shells like zsh, instructions for installing from the repository, and an explicit license section.
