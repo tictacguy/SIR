@@ -373,34 +373,47 @@ def topological_sort(steps: list[Step]) -> list[list[Step]]:
 
 # ── Variable resolution ─────────────────────────────────────────────
 
-_REF_PATTERN = re.compile(r"\$s\d+(?:\.result)?")
+# One pass over both kinds of reference, so text that a substitution inserts
+# is never scanned again: an item containing "$s1.result" stays literal.
+_TOKEN_PATTERN = re.compile(r"\$item(?![A-Za-z0-9_])|\$s\d+(?:\.result)?")
 
 
 def resolve_refs(value: Any, results: dict[str, Any]) -> Any:
+    """Replace ``$sN``/``$sN.result`` and ``$item`` references in tool arguments.
+
+    A reference that is the whole string keeps the referenced value's type.
+    A reference inside a longer string is replaced with the value as text
+    (``str(value)``). Nothing is evaluated: there are no expressions or format
+    strings, and inserted text is not scanned for further references.
+    References to values that do not exist are left as written.
+    """
     if isinstance(value, str):
-        if value == "$item":
-            return results.get("$item", value)
-        match = _REF_PATTERN.fullmatch(value)
-        if match:
-            ref_id = value[1:].split(".")[0]
-            resolved = results.get(ref_id)
-            if resolved is not None:
-                return resolved
-            return value
+        if _TOKEN_PATTERN.fullmatch(value):
+            resolved = _lookup(value, results)
+            return value if resolved is _MISSING else resolved
 
         def _replace(m: re.Match) -> str:
-            ref_id = m.group(0)[1:].split(".")[0]
-            resolved = results.get(ref_id)
-            if resolved is not None:
-                return str(resolved)
-            return m.group(0)
+            resolved = _lookup(m.group(0), results)
+            return m.group(0) if resolved is _MISSING else str(resolved)
 
-        return _REF_PATTERN.sub(_replace, value)
+        return _TOKEN_PATTERN.sub(_replace, value)
     if isinstance(value, dict):
         return {k: resolve_refs(v, results) for k, v in value.items()}
     if isinstance(value, list):
         return [resolve_refs(v, results) for v in value]
     return value
+
+
+_MISSING = object()
+
+
+def _lookup(token: str, results: dict[str, Any]) -> Any:
+    if token == "$item":
+        # A foreach item may legitimately be None.
+        return results.get("$item", _MISSING)
+    resolved = results.get(token[1:].split(".")[0])
+    # A step result of None counts as missing, as before.
+    return _MISSING if resolved is None else resolved
 
 
 # ── Condition evaluation ────────────────────────────────────────────

@@ -316,6 +316,10 @@ Supports both `$sN.result` references and inline arrays:
 {"id":"s1","t":"search","a":{"query":"$item"},"f":["topic A","topic B"]}
 ```
 
+`$item` can also appear inside a longer string, for example `{"url":"https://example.com/$item"}`. When it is the whole value, the tool receives the item with its type (a number stays a number); inside a string, it receives the item as text. `$sN.result` references work the same way. The substitution is plain text: SIR does not evaluate expressions or format strings, and does not look for references inside the text it inserts.
+
+Substituted values come from other tools and from the model, so treat them as untrusted input. Tools must validate their arguments before using them in a shell command, a database query, a file path or a URL.
+
 ### Retry Policy
 ```json
 {"id":"s1","t":"unreliable_api","a":{"url":"..."},"r":3}

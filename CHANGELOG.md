@@ -35,6 +35,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - CI checks types with mypy and measures test coverage (floor 65%). `mypy` and `pytest-cov` are in the `dev` extra.
 - Log records at INFO and above no longer contain the start of the reasoning answer or error messages, which can quote tool output, model output or the prompt. Those are now logged at DEBUG; the warnings keep the error type.
 - The plan parser repairs two shapes that small models often produce, and logs a `plan.repaired` event for each: a single step written without the `s` list (`{"t": "search", "a": {...}}`) becomes a plan of one step, if it is the only JSON object in the output; integer step ids, dependencies and `fs` become `"sN"`. Values are only moved or renamed, never evaluated. Other malformed plans are rejected as before.
+- In a `foreach` step, `$item` inside a longer string argument is now replaced with the item as text, like `$sN.result` references already were: `{"url": "https://example.com/$item"}` calls the tool with each URL. Before, the tool received the literal `$item`. A whole-value `$item` keeps the item's type. The replacement is a plain text substitution in one pass: nothing is evaluated, and text inserted from an item or a step result is not scanned for further references ([#48](https://github.com/tictacguy/SIRAgent/issues/48)).
 
 ### Fixed
 - A plan with an inline `foreach` list crashed with `AttributeError` when the optimizer merged duplicate steps. Found by the new type check.
