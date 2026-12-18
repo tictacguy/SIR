@@ -28,7 +28,8 @@ class Limits:
         tool_timeout: seconds allowed for each tool call. A synchronous tool
             runs in a thread, which Python cannot stop: after the timeout the
             step fails, but the thread finishes in the background.
-        max_steps: steps allowed in a plan or in a repair graph.
+        max_steps: steps allowed in a plan, and in a repair graph unless
+            ``max_heal_steps`` is set.
         max_concurrency: tool calls allowed to run at the same time.
         max_llm_calls: LLM calls per run, counting planning, retries,
             self-healing and the reasoning pass.
@@ -36,6 +37,16 @@ class Limits:
             provider. Checked after each call.
         max_tool_calls: tool calls per run, counting every ``foreach`` item,
             retry, alternative, repair and replay.
+        max_heal_rounds: self-healing rounds per run. Each round is one LLM
+            call that repairs the steps still failed, followed by the repair
+            graph and the steps below it. ``None`` repeats rounds until no
+            step fails or a run budget is reached.
+        max_heal_steps: steps allowed in one repair graph. A larger repair is
+            rejected, and the steps it would have repaired stay failed.
+        max_heal_tokens: input plus output tokens that self-healing may use
+            in a run. Checked before each round: when it is reached, no new
+            round starts and the run goes on with what it has. The last round
+            can go over it by up to one call.
     """
 
     llm_timeout: float | None = 300.0
@@ -45,6 +56,9 @@ class Limits:
     max_llm_calls: int | None = 10
     max_llm_tokens: int | None = None
     max_tool_calls: int | None = 500
+    max_heal_rounds: int | None = 1
+    max_heal_steps: int | None = None
+    max_heal_tokens: int | None = None
 
     def __post_init__(self) -> None:
         for f in fields(self):

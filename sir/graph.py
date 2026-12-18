@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, Iterable
 
 from sir.errors import GraphValidationError
 from sir.log import event
@@ -228,12 +228,15 @@ def graph_tools(graph: ActionGraph) -> set[str]:
 
 # ── Validation (lenient mode: fix what we can, reject only fatal) ───
 
-def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | None = None) -> None:
+def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | None = None,
+                   external: Iterable[str] = ()) -> None:
     """Repair what can be repaired in place; raise GraphValidationError otherwise.
 
     Steps and alternatives that name unknown tools are removed, unknown
     dependencies dropped, duplicate ids removed, cycles broken. A graph with
     no valid step, or with more than ``max_steps`` steps, is rejected.
+    ``external`` names steps outside the graph, from an earlier run, that its
+    steps may depend on: those dependencies are kept.
     """
     # Remove steps with unknown tools instead of crashing
     valid_steps = []
@@ -248,11 +251,11 @@ def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | No
         step.alternatives = [a for a in step.alternatives if a.tool in tool_names]
         valid_steps.append(step)
     graph.steps = valid_steps
-    ids = {s.id for s in graph.steps}
+    known = {s.id for s in graph.steps} | set(external)
 
     # Drop dependencies on unknown or removed steps, and repeated ones
     for step in graph.steps:
-        step.depends_on = [d for d in dict.fromkeys(step.depends_on) if d in ids]
+        step.depends_on = [d for d in dict.fromkeys(step.depends_on) if d in known]
 
     if not graph.steps:
         raise GraphValidationError("No valid steps after filtering unknown tools")
@@ -282,24 +285,25 @@ def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | No
 
     # Break cycles by removing the back-edge
     try:
-        _detect_cycles(graph.steps)
+        _detect_cycles(graph.steps, known)
     except GraphValidationError:
         logger.warning("Cycle detected, attempting repair")
         graph.steps = _break_cycles(graph.steps)
-        _detect_cycles(graph.steps)  # re-validate
+        _detect_cycles(graph.steps, known)  # re-validate
 
 
-def _check_dependencies(steps: list[Step]) -> None:
-    ids = {s.id for s in steps}
+def _check_dependencies(steps: list[Step], external: Iterable[str] = ()) -> None:
+    ids = {s.id for s in steps} | set(external)
     for s in steps:
         unknown = [d for d in s.depends_on if d not in ids]
         if unknown:
             raise GraphValidationError(f"Step '{s.id}' depends on unknown step(s): {', '.join(unknown)}")
 
 
-def _detect_cycles(steps: list[Step]) -> None:
-    _check_dependencies(steps)
-    adj: dict[str, list[str]] = {s.id: list(s.depends_on) for s in steps}
+def _detect_cycles(steps: list[Step], external: Iterable[str] = ()) -> None:
+    _check_dependencies(steps, external)
+    ids = {s.id for s in steps}
+    adj: dict[str, list[str]] = {s.id: [d for d in s.depends_on if d in ids] for s in steps}
     WHITE, GRAY, BLACK = 0, 1, 2
     color: dict[str, int] = {sid: WHITE for sid in adj}
 
@@ -346,15 +350,18 @@ def _break_cycles(steps: list[Step]) -> list[Step]:
     return steps
 
 
-def topological_sort(steps: list[Step]) -> list[list[Step]]:
+def topological_sort(steps: list[Step], external: Iterable[str] = ()) -> list[list[Step]]:
     """Group steps in layers: each step comes after all of its dependencies.
 
     Within a layer, steps keep their plan order, so the result does not
     depend on hashing. Raises ``GraphValidationError`` on a cycle or on a
     dependency that names no step. A repeated dependency counts once.
+    Dependencies on ``external`` steps, which finished in an earlier run,
+    count as met.
     """
-    _check_dependencies(steps)
-    deps = {s.id: set(s.depends_on) for s in steps}
+    external = set(external)
+    _check_dependencies(steps, external)
+    deps = {s.id: set(s.depends_on) - external for s in steps}
     layers: list[list[Step]] = []
     remaining = list(steps)
     done: set[str] = set()

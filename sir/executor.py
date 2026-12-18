@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, AsyncIterator, Callable, Awaitable
+from typing import Any, AsyncIterator, Awaitable, Callable, Iterable, Mapping
 
 from sir.errors import BudgetExceededError, ToolArgumentError, ToolNotApprovedError
 from sir.limits import RunBudget
@@ -26,6 +26,9 @@ async def execute_graph(
     enable_speculation: bool = True,
     budget: RunBudget | None = None,
     deterministic: bool = False,
+    *,
+    completed: Mapping[str, Any] | None = None,
+    failed: Iterable[str] = (),
 ) -> GraphResult:
     """Run a graph and collect the results.
 
@@ -46,12 +49,18 @@ async def execute_graph(
     ``budget`` carries the run's limits and counters; without one, the
     default ``Limits`` apply. ``BudgetExceededError`` propagates, after the
     steps still running have been cancelled.
+
+    ``completed`` and ``failed`` continue an earlier run. ``completed`` maps
+    the ids of steps that already succeeded to their results: steps of the
+    graph can depend on them and reference them. A step that depends on an
+    id in ``failed`` is skipped. Neither kind of step is run again.
     """
     t0 = time.perf_counter()
-    results: dict[str, Any] = {}
+    results: dict[str, Any] = dict(completed or {})
     step_results: list[StepResult] = []
     budget = budget or RunBudget()
-    async for outcome in _run_steps(graph, tools, results, on_step, enable_speculation, budget, deterministic):
+    async for outcome in _run_steps(graph, tools, results, on_step, enable_speculation, budget, deterministic,
+                                    failed=failed):
         step_results.extend(outcome if isinstance(outcome, list) else [outcome])
 
     # Report steps in plan order, whatever order they finished in
@@ -111,6 +120,7 @@ async def _run_steps(
     eager: bool,
     budget: RunBudget,
     sequential: bool = False,
+    failed: Iterable[str] = (),
 ) -> AsyncIterator[StepResult | list[StepResult]]:
     """Start each step only after all its dependencies have finished.
 
@@ -118,20 +128,21 @@ async def _run_steps(
     and records it in ``results``. Steps still running when the caller stops
     iterating, or when the surrounding task is cancelled, are cancelled and
     awaited before this generator returns. ``sequential`` runs one step at
-    a time, the first ready one in plan order.
+    a time, the first ready one in plan order. Steps that finished before,
+    in ``results`` (succeeded) or ``failed``, count as finished.
     """
-    topological_sort(graph.steps)  # raises GraphValidationError on a cycle or unknown dependency
+    failed_ids: set[str] = set(failed)
+    finished: set[str] = set(results) | failed_ids
+    # Raises GraphValidationError on a cycle or a dependency that names no step
+    topological_sort(graph.steps, finished)
     eager = eager and not sequential
-    ids = {s.id for s in graph.steps}
-    failed_ids: set[str] = set()
-    finished: set[str] = set()
     pending = list(graph.steps)
     running: dict[asyncio.Task, Step] = {}
 
     try:
         while pending or running:
             if eager or not running:
-                ready = [s for s in pending if all(d in finished or d not in ids for d in s.depends_on)]
+                ready = [s for s in pending if all(d in finished for d in s.depends_on)]
                 for step in ready[:1] if sequential else ready:
                     pending.remove(step)
                     task = asyncio.create_task(

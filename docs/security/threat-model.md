@@ -46,7 +46,7 @@ Tool output is never part of the planning call for the current task: the plan is
 
 **C2. The tool set is fixed by the caller.** The executor looks up every tool, including alternatives in `alt`, in the mapping built from the tools passed to the run. A step that names any other tool is removed when the graph is validated, or fails without running. This holds for the plan and for repair graphs.
 
-**C3. A repair cannot rewrite the plan.** A repair graph may only reuse the id of a step that failed, or add a step with a new id. Steps that try to take the id of a step that succeeded, was skipped or has not run yet are dropped before execution (`restrict_heal_graph`). Downstream steps that were skipped because of the failure run again with the arguments from the original plan, not with arguments from the repair call.
+**C3. A repair cannot rewrite the plan.** A repair graph may only reuse the id of a step that failed, or add a step with a new id. Steps that try to take the id of a step that succeeded, was skipped or has not run yet are dropped before execution (`restrict_heal_graph`). Downstream steps that were skipped because of the failure run again with the arguments from the original plan, not with arguments from the repair call. With several repair rounds (`Limits.max_heal_rounds`) the same rule applies to every round, and steps added by an earlier repair that succeeded count as succeeded steps. Steps that succeeded are not called again: the repair runs on top of their recorded results.
 
 **C4. The reasoning pass only produces text.** Its answer becomes the final result. No tool runs after it, so it cannot trigger tool calls.
 
