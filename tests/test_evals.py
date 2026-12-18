@@ -176,3 +176,39 @@ def test_react_parser_ignores_reasoning_and_prose():
     assert _parse_json(raw) == {"thought": "t", "action": "get_office", "args": {"employee": "a}b"}}
     assert _parse_json('{"final_answer": "42"}') == {"final_answer": "42"}
     assert _parse_json("no json here") is None
+
+
+def test_rows_carry_utc_times_and_resident_models(monkeypatch, tmp_path):
+    from datetime import datetime
+
+    p = _ScriptedSirProvider()
+    p.loaded_models = lambda: ["other:1b", "x"]
+    out = _run_main(monkeypatch, tmp_path, p, extra=["--seeds", "1"])
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert rows
+    for r in rows:
+        start, end = datetime.fromisoformat(r["started_at"]), datetime.fromisoformat(r["finished_at"])
+        assert start.utcoffset().total_seconds() == 0 and start <= end
+        assert r["ollama_loaded"] == ["other:1b", "x"]
+
+
+def test_rows_without_a_server_query_have_no_model_list(monkeypatch, tmp_path):
+    out = _run_main(monkeypatch, tmp_path, _ScriptedSirProvider(), extra=["--seeds", "1"])
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert rows and all(r["ollama_loaded"] is None and r["started_at"] for r in rows)
+
+
+def test_loaded_models_returns_none_when_the_server_is_unreachable(monkeypatch):
+    import ollama
+
+    from evals.run import LocalOllama
+
+    class Down:
+        def __init__(self, *a, **k):
+            pass
+
+        def ps(self):
+            raise ConnectionError("no server")
+
+    monkeypatch.setattr(ollama, "Client", Down)
+    assert LocalOllama(model="x", think=False).loaded_models() is None

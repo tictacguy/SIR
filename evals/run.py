@@ -25,6 +25,7 @@ import os
 import sys
 import shutil
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import json
@@ -73,6 +74,19 @@ class LocalOllama(OllamaProvider):
             return resp.message.content
 
         return await asyncio.to_thread(_call)
+
+    def loaded_models(self) -> list[str] | None:
+        """Models resident in the Ollama server right now, or None if it cannot say.
+
+        Recorded with each run so that runs sharing the server with another
+        model show up in the data.
+        """
+        from ollama import Client
+
+        try:
+            return sorted(m.model for m in Client(host=self.host, timeout=5).ps().models)
+        except Exception:
+            return None
 
 
 def _metadata(args) -> dict:
@@ -130,6 +144,9 @@ def done_keys(path: Path) -> set:
 
 async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunRecord:
     load1 = os.getloadavg()[0]
+    loaded = getattr(inner, "loaded_models", None)
+    ollama_loaded = await asyncio.to_thread(loaded) if loaded else None
+    started_at = _utc_now()
     world = World(seed=seed, fault_rate=args.fault_rate, latency=args.latency)
     provider = CountingProvider(inner)
     prompt = task.prompt if phase == "first" else task.paraphrase
@@ -145,7 +162,12 @@ async def run_one(task, agent, seed, phase, inner, args, memory_path) -> RunReco
         llm_calls=provider.calls, input_tokens=provider.total_input_tokens,
         output_tokens=provider.total_output_tokens, wall_s=round(time.perf_counter() - start, 3),
         llm_s=round(provider.llm_seconds, 3), tool_calls=len(world.calls),
-        tool_faults=sum(1 for c in world.calls if c[2]), error=error, load1=round(load1, 2))
+        tool_faults=sum(1 for c in world.calls if c[2]), error=error, load1=round(load1, 2),
+        started_at=started_at, finished_at=_utc_now(), ollama_loaded=ollama_loaded)
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 async def main(argv=None) -> None:
