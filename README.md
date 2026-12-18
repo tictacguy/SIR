@@ -85,6 +85,7 @@ pip install 'sir-agent[bedrock]'     # + AWS Bedrock support
 pip install 'sir-agent[openrouter]'  # + OpenRouter support
 pip install 'sir-agent[perplexity]'  # + Perplexity support
 pip install 'sir-agent[mistral]'     # + Mistral support
+pip install 'sir-agent[mcp]'         # + tools from MCP servers
 pip install 'sir-agent[all]'         # everything
 ```
 
@@ -126,7 +127,7 @@ print(result.final_result)
 
 One LLM call. Full DAG. Parallel execution. Result.
 
-The [examples/](https://github.com/tictacguy/SIRAgent/tree/main/examples) folder has small scripts that run offline, with a provider that replays a fixed plan: [basic.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/basic.py) (parallel steps and a join), [memory.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/memory.py) (evolutionary memory), [federation.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/federation.py) (delegating to other agents), [compiled.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/compiled.py) (compile once, run without LLM calls) and [approval.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/approval.py) (tools that need approval before they run). Run one with `python examples/basic.py`. CI runs all of them.
+The [examples/](https://github.com/tictacguy/SIRAgent/tree/main/examples) folder has small scripts that run offline, with a provider that replays a fixed plan: [basic.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/basic.py) (parallel steps and a join), [memory.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/memory.py) (evolutionary memory), [federation.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/federation.py) (delegating to other agents), [compiled.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/compiled.py) (compile once, run without LLM calls), [approval.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/approval.py) (tools that need approval before they run) and [mcp_notes.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/mcp_notes.py) (tools from a local MCP server, needs the `mcp` extra). Run one with `python examples/basic.py`. CI runs all of them.
 
 The [API reference](https://tictacguy.github.io/SIRAgent/reference/sir/) and a [production checklist](https://tictacguy.github.io/SIRAgent/production/) (limits, logging, tool design, secrets, memory) are on the documentation site.
 
@@ -352,6 +353,29 @@ sir = SIR(provider=provider, approve=approve)
 
 The callback may be async. It is called once per call: each `foreach` item and each alternative is approved on its own, and parallel steps can ask at the same time, so a callback that prompts a person should take one request at a time. The arguments in the request come from the model and from other tools, so treat them as untrusted input. `run_compiled` takes the same `approve` argument. `sir replay` needs no approval, because it answers from the recording and runs no tool. The CLI commands `sir run` and `sir run-compiled` have no approval prompt yet, so they deny every call of a dangerous tool. Each decision is logged as a `tool.approved` or `tool.denied` event with the tool name and step id, without the arguments. See [examples/approval.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/approval.py).
 
+### Tools from MCP Servers
+With the `mcp` extra, SIR can use the tools of a local [MCP](https://modelcontextprotocol.io) server. `mcp_tools` starts the server as a child process, without a shell, talks to it over stdin and stdout, and gives you the tools you allow by name as ordinary SIR tools:
+
+```python
+from sir import SIR
+from sir.mcp import mcp_tools
+
+async with mcp_tools("python", ["notes_server.py"],
+                     allow=["search_notes", "delete_note"], trusted=["search_notes"]) as tools:
+    result = await SIR(provider=provider, approve=approve).arun("Delete my draft notes", tools)
+```
+
+The defaults assume the server may be careless or hostile:
+
+- `allow` is required, and nothing else the server offers is exposed. A name the server does not offer raises `ValueError`.
+- Every allowed tool is dangerous, so its calls go through the `approve` callback (see above) and are denied without one, unless you list it in `trusted`. Hints the server sends about its own tools, such as "read-only", are ignored.
+- The server gets a minimal environment (`HOME`, `PATH`, `USER` and similar), not the one of your program, so API keys in your environment do not reach it. Pass `env=` to give it what it needs.
+- Starting the server and listing its tools must finish within `startup_timeout` (30 s). Each call is bounded by `Limits.tool_timeout` like any other tool, and counts against the tool call budget.
+- Arguments are checked against the tool's input schema before the call. Results longer than `max_output_chars` (100,000) are cut, and descriptions are cut to 300 characters before they reach the planning prompt.
+- An error reported by the server, or a request from the server for user input, fails the step with `MCPToolError`.
+
+Tool descriptions and results still come from the server and reach the model, so treat them as untrusted text, as with any other tool output. Only stdio servers are supported; remote (HTTP) servers are not. The server is stopped when the `async with` block ends. See [examples/mcp_notes.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/mcp_notes.py).
+
 ## Cross-Agent DAG Federation
 
 Multiple SIR instances collaborate on a single distributed DAG. The parent agent sees child agents as regular `delegate_<name>` tools. During planning, the LLM delegates sub-tasks to specialised agents whose results flow back into the parent graph via normal `$sN.result` references.
@@ -550,6 +574,7 @@ SIR logs to the `sir` logger. Each record carries the run id (`record.sir_run_id
 | `plan.optimized` | INFO | `optimizations` |
 | `plan.ready` | INFO | `steps`, `final_step` |
 | `step.finished` | DEBUG, INFO if failed | `step_id`, `tool`, `status`, `duration_ms` |
+| `mcp.connected` | INFO | `tools` (the allowed names), `offered` (how many tools the server offers) |
 | `tool.approved`, `tool.denied` | INFO, WARNING if the callback failed | `tool`, `step_id`, `reason` (`denied`, `no_callback` or `callback_error`), `error_type` |
 | `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `failed_steps`, `repaired_steps`, `error_type` |
 | `replay.failed` | WARNING | `step_id`, `error_type` |
@@ -622,6 +647,7 @@ Every exception SIR raises on purpose derives from `SIRError`, and all of them c
 | `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
 | `ToolArgumentError` | Arguments for a tool do not match its signature. During a run it is recorded on the failed step, not raised. Also a `TypeError`. |
 | `ToolNotApprovedError` | A call of a tool marked `dangerous=True` was not approved. During a run it is recorded on the failed step, not raised. |
+| `MCPToolError` | A tool from an MCP server failed: the server reported an error, asked for user input, or the `mcp_tools` block had already closed. During a run it is recorded on the failed step, not raised. |
 | `BudgetExceededError` | A run reached `max_llm_calls`, `max_llm_tokens` or `max_tool_calls`. `limit`, `used` and `allowed` tell which and by how much. |
 | `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, its graph calls a tool it does not declare, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
 
