@@ -27,11 +27,8 @@ def optimize_graph(graph: ActionGraph, tool_names: set[str]) -> tuple[ActionGrap
     if n:
         applied.append(f"duplicate_merge: merged {n} duplicate steps")
 
-    optimized = ActionGraph(
-        steps=steps,
-        final_step=graph.final_step,
-        prior_scores=graph.prior_scores,
-    )
+    # Copy every other field (final_step, needs_reasoning, prior_scores, ...)
+    optimized = graph.model_copy(update={"steps": steps})
     return optimized, applied
 
 
