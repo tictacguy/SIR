@@ -11,6 +11,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - Structured log records: every record of the `sir` logger carries the run id, and the main steps of a run are logged as named events with their fields (`plan.ready`, `step.finished`, `run.finished`, `run.failed` and others). `JsonFormatter` (exported from `sir`) writes them as JSON lines.
 - Deterministic mode: `SIR(deterministic=True)`, and the `deterministic` argument of `run_compiled`, `execute_graph` and `execute_graph_stream`, run one tool call at a time in a fixed order, so the same plan and tools give the same calls and results on every run. See "Deterministic Runs" in the README.
 - Property-based tests (hypothesis) for graph handling: validation of random plans, topological order, reference resolution, and deterministic runs under random timings and hash seeds.
+- Runnable examples in `examples/` (basic run, memory, federation, compiled graphs) that work offline with a scripted provider. CI runs them.
 
 ### Security
 - Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
