@@ -17,6 +17,12 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - `.sirx` files record only the tools their graph uses, not every tool available at compile time, so `run_compiled` no longer needs unused tools. `run_compiled` refuses a file whose graph calls a tool it does not declare, and passes only the declared tools to the executor.
 - Alternatives (`alt`) that name an unknown tool are removed when the graph is validated, like steps with unknown tools.
 - The schema of a tool no longer lists `*args` or `**kwargs` as required parameters.
+- `enable_speculation` now means dependency-driven scheduling: each step starts as soon as its own dependencies have finished. With `False`, steps run layer by layer. `StepStatus.SPECULATIVE` and `StepResult.speculative` are no longer produced. `GraphResult.steps` lists steps in plan order.
+- `execute_graph_stream` takes `enable_speculation`, and `arun_stream` passes the instance setting.
+- `hypothesis` added to the `dev` extra, for property-based tests of the scheduler.
+
+### Fixed
+- Steps could run before the step they depend on, and then run a second time. With speculative execution on (the default), a step whose dependency was only an ordering one (`d` without `$sN.result`) was started while that dependency was still running, even if the dependency then failed. Its result was thrown away and the step ran again. A tool with side effects, such as sending an email, could act twice and in the wrong order. The executor now starts each step only after all its dependencies have finished, and runs it once ([#35](https://github.com/tictacguy/SIRAgent/issues/35)).
 
 ## [0.0.4] - 2026-12-18
 
