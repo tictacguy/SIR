@@ -681,10 +681,10 @@ SIR includes a local web dashboard for real-time DAG visualization, execution mo
 
 ```bash
 pip install 'sir-agent[ui]'
-sir ui
+sir ui --tools tools.py
 ```
 
-Opens at `http://127.0.0.1:7437`. Features:
+The dashboard listens on `127.0.0.1:7437` and prints a link with a one-time access token, for example `http://127.0.0.1:7437/#token=...`. Open that link: requests without the token are refused. It can only run the tools in the file passed with `--tools`. Provider keys are read from the environment of the `sir ui` process, so export them before starting it. Features:
 
 - **Playground** -- enter a prompt, select provider/model, and run. View the reasoning output, raw LLM JSON, token count, and whether the task was completed in 1 or 1+1 LLM calls.
 - **Evolution explorer** -- browse all stored DAGs with an interactive canvas visualization. Inspect step scores, execution counts, deprecated steps, and score evolution over time.
@@ -699,7 +699,7 @@ Opens at `http://127.0.0.1:7437`. Features:
 
 ### Environment Variables
 
-The dashboard reads credentials from a `.env` file in the working directory. Supported variables:
+The dashboard does not read `.env` files. Providers take their settings from the environment of the `sir ui` process, so export the variables before starting it (or load your `.env` into the shell yourself). Supported variables:
 
 ```bash
 # Ollama (default, no key needed)
