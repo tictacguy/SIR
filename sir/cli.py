@@ -246,15 +246,21 @@ def run_compiled_cmd(sirx_path: str, tools: str):
 @click.option("--host", default="127.0.0.1", help="Host to bind")
 @click.option("--port", default=7437, help="Port to bind")
 @click.option("--memory", default="dags.bin", help="Memory file path")
-def ui(host: str, port: int, memory: str):
-    """Launch the SIR web dashboard."""
+@click.option("--tools", "tools_file", type=click.Path(exists=True, dir_okay=False),
+              help="Python file with the @tool functions the dashboard may run")
+def ui(host: str, port: int, memory: str, tools_file: str | None):
+    """Launch the SIR web dashboard.
+
+    The dashboard can only run the tools in the file given with --tools. Open it
+    with the link printed at start-up, which carries a one-time access token.
+    """
     try:
         from sir.ui.server import start
     except ImportError as e:
         console.print(f"[red]UI dependencies not installed: {e}\nRun: pip install 'sir-agent[ui]'[/red]")
         raise SystemExit(1)
-    console.print(f"[cyan]SIR Dashboard[/cyan] → http://{host}:{port}")
-    start(host=host, port=port, memory=memory)
+    console.print(f"[cyan]SIR Dashboard[/cyan] on {host}:{port}")
+    start(host=host, port=port, memory=memory, tools=tools_file)
 
 
 def _make_provider(name: str, model: str, api_key: str | None):
