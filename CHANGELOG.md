@@ -29,6 +29,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - Providers now receive `timeout` and `json_mode` besides `max_tokens`. `OllamaProvider` passes `max_tokens` as `num_predict` and sets the request timeout; before, a model stuck in a repetition could generate without end. The OpenAI-compatible providers (OpenAI, Gemini, OpenRouter, Perplexity, Mistral) pass `max_tokens` and `timeout`, and ask for JSON output only for planning and self-healing, no longer for the free-text reasoning pass. `ClaudeProvider` and `BedrockProvider` pass the timeout ([#34](https://github.com/tictacguy/SIRAgent/issues/34)).
 - CI checks types with mypy and measures test coverage (floor 65%). `mypy` and `pytest-cov` are in the `dev` extra.
 - Log records at INFO and above no longer contain the start of the reasoning answer or error messages, which can quote tool output, model output or the prompt. Those are now logged at DEBUG; the warnings keep the error type.
+- The plan parser repairs two shapes that small models often produce, and logs a `plan.repaired` event for each: a single step written without the `s` list (`{"t": "search", "a": {...}}`) becomes a plan of one step, if it is the only JSON object in the output; integer step ids, dependencies and `fs` become `"sN"`. Values are only moved or renamed, never evaluated. Other malformed plans are rejected as before.
 
 ### Fixed
 - A plan with an inline `foreach` list crashed with `AttributeError` when the optimizer merged duplicate steps. Found by the new type check.
