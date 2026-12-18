@@ -199,7 +199,7 @@ def test_rows_without_a_server_query_have_no_model_list(monkeypatch, tmp_path):
 
 
 def test_loaded_models_returns_none_when_the_server_is_unreachable(monkeypatch):
-    import ollama
+    ollama = pytest.importorskip("ollama")  # optional: only the Ollama runner needs it
 
     from evals.run import LocalOllama
 
