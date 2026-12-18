@@ -127,7 +127,7 @@ async def test_prefix_and_calls_after_close(quiet):
 
 
 async def test_a_server_that_does_not_answer_times_out(quiet):
-    with pytest.raises(TimeoutError):
+    with pytest.raises(TimeoutError, match="did not start within 1 s"):
         async with mcp_tools(sys.executable, ["-c", "import time; time.sleep(30)"], allow=["x"],
                              startup_timeout=1, errlog=quiet):
             pass

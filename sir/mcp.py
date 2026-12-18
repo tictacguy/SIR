@@ -77,7 +77,8 @@ async def mcp_tools(
         cwd: working directory of the server process.
         prefix: added to every tool name, to avoid clashes with other tools.
         startup_timeout: seconds allowed to start the server and list its
-            tools. Calls are limited by ``Limits.tool_timeout`` of the run.
+            tools, after which ``TimeoutError`` is raised. Calls are limited
+            by ``Limits.tool_timeout`` of the run.
         max_output_chars: longer tool results are cut to this length.
         errlog: where the server's stderr goes; the default is ``sys.stderr``.
     """
@@ -99,7 +100,10 @@ async def mcp_tools(
             client = stdio_client(params) if errlog is None else stdio_client(params, errlog=errlog)
             read, write = await stack.enter_async_context(client)
             session = await stack.enter_async_context(ClientSession(read, write))
-            listed = await asyncio.wait_for(_initialize_and_list(session), startup_timeout)
+            try:
+                listed = await asyncio.wait_for(_initialize_and_list(session), startup_timeout)
+            except asyncio.TimeoutError:  # not the builtin TimeoutError before Python 3.11
+                raise TimeoutError(f"The MCP server did not start within {startup_timeout} s") from None
 
             missing = [name for name in allowed if name not in listed]
             if missing:
