@@ -510,7 +510,7 @@ The dashboard listens on `127.0.0.1:7437` and prints a link with a one-time acce
 
 ### Environment Variables
 
-The dashboard reads credentials from a `.env` file in the working directory. Supported variables:
+The dashboard does not read `.env` files. Providers take their settings from the environment of the `sir ui` process, so export the variables before starting it (or load your `.env` into the shell yourself). Supported variables:
 
 ```bash
 # Ollama (default, no key needed)
