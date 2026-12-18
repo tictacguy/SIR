@@ -13,6 +13,8 @@ from typing import Any
 
 import msgpack
 
+from sir.errors import CompiledDAGError
+
 from sir.models import ActionGraph, GraphResult
 
 _MAGIC = b"SIRX"
@@ -61,10 +63,10 @@ class CompiledDAG:
         path = Path(path)
         raw = path.read_bytes()
         if not raw.startswith(_MAGIC):
-            raise ValueError(f"Not a valid .sirx file: {path}")
+            raise CompiledDAGError(f"Not a valid .sirx file: {path}")
         payload = msgpack.unpackb(raw[len(_MAGIC):], raw=False)
         if payload.get("v", 0) > _VERSION:
-            raise ValueError(f"Unsupported .sirx version {payload['v']}")
+            raise CompiledDAGError(f"Unsupported .sirx version {payload['v']}")
         return cls(
             graph=ActionGraph.model_validate(payload["graph"]),
             prompt=payload["prompt"],

@@ -7,13 +7,12 @@ import logging
 import re
 from typing import Any
 
+from sir.errors import GraphValidationError
 from sir.models import ActionGraph, Condition, Step
 
 logger = logging.getLogger("sir")
 
 
-class GraphValidationError(Exception):
-    pass
 
 
 # ── Alias expansion (compact LLM output → full model keys) ─────────
