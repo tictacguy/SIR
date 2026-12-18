@@ -10,6 +10,7 @@ from typing import Any
 from sir.errors import BudgetExceededError
 from sir.models import Usage
 from sir.tool import ToolSpec
+from sir.tracing import span
 
 
 @dataclass(frozen=True)
@@ -97,8 +98,12 @@ class RunBudget:
             raise BudgetExceededError("max_tool_calls", self.tool_calls + 1, allowed)
         self.tool_calls += 1
         if self._slots is None:
-            return await self._timed(tool_fn, args)
+            return await self._traced(tool_fn, args)
         async with self._slots:
+            return await self._traced(tool_fn, args)
+
+    async def _traced(self, tool_fn: ToolSpec, args: dict[str, Any]) -> Any:
+        with span("sir.tool", **{"sir.tool.name": tool_fn.name}):
             return await self._timed(tool_fn, args)
 
     async def _timed(self, tool_fn: ToolSpec, args: dict[str, Any]) -> Any:

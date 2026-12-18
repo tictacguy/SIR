@@ -74,8 +74,10 @@ def cli():
 @click.option("--no-memory", is_flag=True, help="Disable evolutionary memory")
 @click.option("--stream", "-s", is_flag=True, help="Stream step results live")
 @click.option("--api-key", envvar="OPENAI_API_KEY", default=None, help="API key (OpenAI)")
+@click.option("--record", type=click.Path(dir_okay=False), default=None,
+              help="Save the steps and tool results as JSON, for 'sir replay'")
 def run(prompt: str, tools: str, model: str, provider: str, memory: str,
-        no_memory: bool, stream: bool, api_key: str | None):
+        no_memory: bool, stream: bool, api_key: str | None, record: str | None):
     """Run a prompt through SIR."""
     # Load tools
     tool_list = _load_tools_from_module(tools)
@@ -101,18 +103,28 @@ def run(prompt: str, tools: str, model: str, provider: str, memory: str,
     )
 
     if stream:
-        asyncio.run(_run_stream(sir, prompt, tool_list))
+        result = asyncio.run(_run_stream(sir, prompt, tool_list))
     else:
-        asyncio.run(_run_batch(sir, prompt, tool_list))
+        result = asyncio.run(_run_batch(sir, prompt, tool_list))
+    if record and result is not None:
+        _save_recording(result, record)
 
 
-async def _run_batch(sir: SIR, prompt: str, tools: list[ToolSpec]):
+def _save_recording(result: GraphResult, path: str) -> None:
+    from sir.replay import save_recording
+
+    save_recording(result, path)
+    console.print(f"[dim]Recording saved to {path}[/dim]")
+
+
+async def _run_batch(sir: SIR, prompt: str, tools: list[ToolSpec]) -> GraphResult:
     with console.status("[cyan]LLM planning + executing...[/cyan]", spinner="dots"):
         result = await sir.arun(prompt, tools)
     _print_result(result)
+    return result
 
 
-async def _run_stream(sir: SIR, prompt: str, tools: list[ToolSpec]):
+async def _run_stream(sir: SIR, prompt: str, tools: list[ToolSpec]) -> GraphResult | None:
     steps: list[StepResult] = []
     final_result: GraphResult | None = None
 
@@ -129,6 +141,7 @@ async def _run_stream(sir: SIR, prompt: str, tools: list[ToolSpec]):
 
     if final_result:
         _print_result(final_result)
+    return final_result
 
 
 def _print_result(result: GraphResult):
@@ -230,7 +243,9 @@ def compile_cmd(prompt: str, tools: str, output: str, model: str, provider: str,
 @cli.command(name="run-compiled")
 @click.argument("sirx_path")
 @click.option("--tools", "-t", required=True, help="Path to Python file with @tool functions")
-def run_compiled_cmd(sirx_path: str, tools: str):
+@click.option("--record", type=click.Path(dir_okay=False), default=None,
+              help="Save the steps and tool results as JSON, for 'sir replay'")
+def run_compiled_cmd(sirx_path: str, tools: str, record: str | None):
     """Execute a pre-compiled .sirx DAG with zero LLM calls."""
     tool_list = _load_tools_from_module(tools)
     if not tool_list:
@@ -242,6 +257,40 @@ def run_compiled_cmd(sirx_path: str, tools: str):
 
     _print_result(result)
     console.print("[dim]0 LLM calls, pure runtime execution[/dim]")
+    if record:
+        _save_recording(result, record)
+
+
+@cli.command(name="replay")
+@click.argument("sirx_path", type=click.Path(exists=True, dir_okay=False))
+@click.argument("recording", type=click.Path(exists=True, dir_okay=False))
+@click.option("--tools", "-t", required=True, help="Path to Python file with the @tool functions of the run")
+def replay_cmd(sirx_path: str, recording: str, tools: str):
+    """Replay a .sirx graph with the tool outputs of a recorded run.
+
+    No LLM call and no real tool call: each tool call returns what the same
+    call returned in RECORDING. The tools file gives the tool names and
+    signatures. Exits with 1 if the replay differs from the recording.
+    """
+    from sir.errors import SIRError
+    from sir.replay import replay
+
+    tool_list = _load_tools_from_module(tools)
+    if not tool_list:
+        raise click.ClickException("No @tool functions found.")
+    try:
+        report = asyncio.run(replay(sirx_path, tool_list, recording))
+    except (SIRError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    _print_result(report.result)
+    if report.matches:
+        console.print("[green]The replay matches the recording.[/green]")
+        return
+    console.print("[yellow]The replay differs from the recording:[/yellow]")
+    for line in report.differences:
+        console.print(f"  - {line}")
+    raise SystemExit(1)
 
 
 @cli.command()

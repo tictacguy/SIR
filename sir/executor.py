@@ -10,6 +10,7 @@ from typing import Any, AsyncIterator, Callable, Awaitable
 from sir.errors import BudgetExceededError, ToolArgumentError
 from sir.limits import RunBudget
 from sir.log import event, failure
+from sir.tracing import span
 from sir.graph import evaluate_condition, resolve_refs, topological_sort
 from sir.models import ActionGraph, GraphResult, Step, StepResult, StepStatus
 from sir.tool import ToolSpec
@@ -134,7 +135,7 @@ async def _run_steps(
                 for step in ready[:1] if sequential else ready:
                     pending.remove(step)
                     task = asyncio.create_task(
-                        _execute_step(step, tools, results, failed_ids, budget, on_step, sequential),
+                        _traced_step(step, _execute_step(step, tools, results, failed_ids, budget, on_step, sequential)),
                     )
                     running[task] = step
             if not running:
@@ -157,6 +158,18 @@ async def _run_steps(
                 yield outcome
     finally:
         await _cancel_and_wait(list(running))
+
+
+async def _traced_step(step: Step, run: Awaitable[StepResult | list[StepResult]]) -> StepResult | list[StepResult]:
+    with span("sir.step", **{"sir.step.id": step.id, "sir.step.tool": step.tool}) as step_span:
+        outcome = await run
+        results = outcome if isinstance(outcome, list) else [outcome]
+        step_span.set_attributes({
+            "sir.step.status": results[0].status.value if len(results) == 1 else None,
+            "sir.step.items": len(results) if isinstance(outcome, list) else None,
+            "sir.step.failed_items": sum(r.status == StepStatus.FAILED for r in results) if isinstance(outcome, list) else None,
+        })
+        return outcome
 
 
 def _record(outcome: StepResult | list[StepResult], results: dict[str, Any], failed_ids: set[str]) -> None:

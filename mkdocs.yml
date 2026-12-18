@@ -27,6 +27,8 @@ nav:
       - Providers: reference/providers.md
       - Errors: reference/errors.md
       - Logging: reference/logging.md
+      - Tracing: reference/tracing.md
+      - Replay: reference/replay.md
 
 plugins:
   - search
