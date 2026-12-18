@@ -97,3 +97,7 @@ By category, no faults against faults. react: single 12/12 vs 8/12, parallel 14/
 Medians per run without faults: react 4 LLM calls and 1997 tokens, react-par 3 calls and 1596 tokens.
 
 Reading: on one commit, 20% transient tool faults cost both ReAct agents between about 4 and 32 points of success; the intervals of the difference exclude 0. The fault-free figures match A1 (react 63/84, react-par 65/84), so the A1 numbers were not distorted by the unrecorded working tree.
+
+## Paths made relative (2026-12-18)
+
+The `.meta.json` files recorded `out` and `pause_file` as absolute paths of the machine that ran them. They now hold the same paths relative to the repository root; no other field changed. `run-night.sh` and `run-a3.sh` now find the repository from their own location and take the phase worktree from the `A2` or `A3` environment variable, instead of fixed local paths. From now on `evals/run.py` writes repository-relative paths.

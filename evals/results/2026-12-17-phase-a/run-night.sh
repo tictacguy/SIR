@@ -9,8 +9,9 @@
 #   its own worktree so the A1 code is not touched.
 # Safe to restart: finished runs are skipped. Pauses on battery or while
 # <out>.pause exists.
-R=/Users/tommasobredariol/TOMMY/SIR
-A2=/private/tmp/claude-501/s/590351289336/scratchpad/wt-a2
+R=$(cd "$(dirname "$0")/../../.." && pwd)
+# A2: a worktree of research/phase-a2, outside this checkout
+A2=${A2:?set A2 to a worktree of research/phase-a2}
 OUT=$R/evals/results/2026-12-17-phase-a
 PY=$R/.venv/bin/python
 COMMON="--provider ollama --model qwen2.5:3b --timeout 900 --require-ac"

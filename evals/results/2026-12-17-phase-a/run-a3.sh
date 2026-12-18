@@ -6,8 +6,9 @@
 # same time as another phase. Same command line as A2.
 # Safe to restart: finished runs are skipped. Pauses on battery or while
 # a3.jsonl.pause exists.
-R=/Users/tommasobredariol/TOMMY/SIR
-A3=/private/tmp/claude-501/s/590351289336/scratchpad/wt-a3
+R=$(cd "$(dirname "$0")/../../.." && pwd)
+# A3: a worktree of research/phase-a3, outside this checkout
+A3=${A3:?set A3 to a worktree of research/phase-a3}
 OUT=$R/evals/results/2026-12-17-phase-a
 PY=$R/.venv/bin/python
 COMMON="--provider ollama --model qwen2.5:3b --timeout 900 --require-ac"

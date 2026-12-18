@@ -96,8 +96,18 @@ def _metadata(args) -> dict:
         except Exception:
             return None
 
+    def portable(value):
+        # Paths are recorded relative to the working directory, so the file
+        # does not carry the user name or the layout of this machine.
+        if isinstance(value, Path) and value.is_absolute():
+            try:
+                return str(value.resolve().relative_to(Path.cwd().resolve()))
+            except ValueError:
+                return value.name
+        return str(value)
+
     import sir
-    return {"args": {k: str(v) for k, v in vars(args).items()}, "sir_version": sir.__version__,
+    return {"args": {k: portable(v) for k, v in vars(args).items()}, "sir_version": sir.__version__,
             "git_commit": git("rev-parse", "HEAD"), "git_dirty": bool(git("status", "--porcelain", "--", "sir", "evals")),
             "python": platform.python_version(), "platform": platform.platform(),
             "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
