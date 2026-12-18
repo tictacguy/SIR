@@ -4,6 +4,10 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-18
+
+This release adds two features for agents whose tools change things outside the program: approval for dangerous tools (`@tool(dangerous=True)` with `SIR(approve=...)`; calls are denied when no callback is given) and tools from local MCP servers (`sir.mcp.mcp_tools`, with the new `mcp` extra; every MCP tool needs approval unless you trust it). It also adds per-run limits and budgets, usage reporting, structured logs, OpenTelemetry spans, replay of recorded runs, and self-healing in rounds, and it fixes several bugs in scheduling and self-healing. Before upgrading, read the **Behaviour change** entry under Changed: runs are now bounded by default.
+
 ### Added
 - Tool arguments are checked against the function signature before each call: missing and unknown parameters, and values of the wrong basic type. A failed check fails the step with `ToolArgumentError` (exported from `sir`), without calling the tool or retrying. `ToolSpec.validate_args` runs the same check. See "Tool Arguments and Allowed Tools" in the README.
 - `Limits` (exported from `sir`), passed as `SIR(limits=...)` and `run_compiled(..., limits=...)`: timeouts per LLM request and per tool call, a maximum plan size, a maximum number of concurrent tool calls, and per-run budgets of LLM calls, tokens and tool calls. Exceeding a budget raises `BudgetExceededError` and cancels the steps still running. See "Limits and Budgets" in the README.
@@ -79,5 +83,6 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 
 See the [commit history](https://github.com/tictacguy/SIRAgent/commits/main).
 
-[Unreleased]: https://github.com/tictacguy/SIRAgent/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/tictacguy/SIRAgent/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/tictacguy/SIRAgent/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/tictacguy/SIRAgent/releases/tag/v0.0.4

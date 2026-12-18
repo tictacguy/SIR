@@ -19,7 +19,7 @@ from sir.log import JsonFormatter
 from sir.tool import ToolApprovalRequest, tool
 from sir.models import StepResult, GraphResult, Usage
 
-__version__ = "0.0.4"
+__version__ = "0.0.5"
 __all__ = [
     "SIR", "tool", "ToolApprovalRequest", "Federation", "CompiledDAG", "StepResult", "GraphResult", "Usage", "Limits", "JsonFormatter",
     "SIRError", "PlanningError", "GraphValidationError", "ProviderError", "ToolArgumentError", "ToolNotApprovedError", "MCPToolError", "BudgetExceededError", "CompiledDAGError",
