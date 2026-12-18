@@ -46,6 +46,22 @@ class ToolArgumentError(SIRError, TypeError):
     """
 
 
+class BudgetExceededError(SIRError):
+    """A run reached one of its budgets in ``Limits``.
+
+    ``limit`` names the budget (``max_llm_calls``, ``max_llm_tokens`` or
+    ``max_tool_calls``), ``used`` is the amount the run reached or was about
+    to reach, ``allowed`` the configured value. The run stops: steps still
+    running are cancelled.
+    """
+
+    def __init__(self, limit: str, used: int, allowed: int):
+        super().__init__(f"Run budget exceeded: {limit} = {allowed}, the run needed {used}")
+        self.limit = limit
+        self.used = used
+        self.allowed = allowed
+
+
 class CompiledDAGError(SIRError, ValueError):
     """A compiled ``.sirx`` DAG cannot be loaded or run.
 

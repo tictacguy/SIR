@@ -17,7 +17,13 @@ class LLMProvider(ABC):
 
     @abstractmethod
     async def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
-        """Send messages and return the raw text response."""
+        """Send messages and return the raw text response.
+
+        SIR passes these keyword arguments; a provider may ignore any of them:
+        ``max_tokens`` (output cap), ``timeout`` (seconds for the request, or
+        None) and ``json_mode`` (True when the answer must be a JSON graph,
+        False for the free-text reasoning pass).
+        """
 
     async def embed(self, text: str) -> list[float]:
         """Generate embedding vector. Override for real embeddings."""
@@ -43,9 +49,11 @@ class OllamaProvider(LLMProvider):
     async def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         from ollama import Client
 
+        options = {"num_predict": kwargs["max_tokens"]} if kwargs.get("max_tokens") else None
+
         def _call() -> str:
-            client = Client(host=self.host) if self.host else Client()
-            resp = client.chat(model=self.model, messages=messages)
+            client = Client(host=self.host, timeout=kwargs.get("timeout"))
+            resp = client.chat(model=self.model, messages=messages, options=options)
             if isinstance(resp, dict):
                 text = resp.get("message", {}).get("content", "")
                 self._track_tokens(
@@ -94,12 +102,18 @@ class OpenAIProvider(LLMProvider):
         from openai import AsyncOpenAI
 
         client = AsyncOpenAI(api_key=self.api_key, base_url=self.base_url)
-        resp = await client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=kwargs.get("temperature", 0.2),
-            response_format={"type": "json_object"},
-        )
+        request: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": kwargs.get("temperature", 0.2),
+        }
+        if kwargs.get("json_mode", True):
+            request["response_format"] = {"type": "json_object"}
+        if kwargs.get("max_tokens"):
+            request["max_tokens"] = kwargs["max_tokens"]
+        if kwargs.get("timeout"):
+            request["timeout"] = kwargs["timeout"]
+        resp = await client.chat.completions.create(**request)
         if resp.usage:
             self._track_tokens(resp.usage.prompt_tokens or 0, resp.usage.completion_tokens or 0)
         return resp.choices[0].message.content
@@ -127,12 +141,15 @@ class ClaudeProvider(LLMProvider):
         client = AsyncAnthropic(api_key=self.api_key)
         system = [m["content"] for m in messages if m["role"] == "system"]
         chat = [m for m in messages if m["role"] != "system"]
-        resp = await client.messages.create(
-            model=self.model,
-            max_tokens=kwargs.get("max_tokens", 4096),
-            system=system[0] if system else "",
-            messages=chat,
-        )
+        request: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": kwargs.get("max_tokens") or 4096,
+            "system": system[0] if system else "",
+            "messages": chat,
+        }
+        if kwargs.get("timeout"):
+            request["timeout"] = kwargs["timeout"]
+        resp = await client.messages.create(**request)
         if hasattr(resp, "usage") and resp.usage:
             self._track_tokens(
                 getattr(resp.usage, "input_tokens", 0) or 0,
@@ -169,7 +186,7 @@ class BedrockProvider(LLMProvider):
         from botocore.config import Config
 
         def _call() -> tuple[str, int, int]:
-            config = Config(read_timeout=300, connect_timeout=10,
+            config = Config(read_timeout=kwargs.get("timeout") or 300, connect_timeout=10,
                             retries={"max_attempts": 3, "mode": "adaptive"})
             client_kwargs: dict[str, Any] = {
                 "service_name": "bedrock-runtime",
@@ -189,7 +206,7 @@ class BedrockProvider(LLMProvider):
             req: dict[str, Any] = {
                 "modelId": self.model,
                 "messages": chat,
-                "inferenceConfig": {"maxTokens": kwargs.get("max_tokens", 4096)},
+                "inferenceConfig": {"maxTokens": kwargs.get("max_tokens") or 4096},
             }
             if system:
                 req["system"] = system

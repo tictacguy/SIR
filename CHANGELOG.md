@@ -6,6 +6,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 
 ### Added
 - Tool arguments are checked against the function signature before each call: missing and unknown parameters, and values of the wrong basic type. A failed check fails the step with `ToolArgumentError` (exported from `sir`), without calling the tool or retrying. `ToolSpec.validate_args` runs the same check. See "Tool Arguments and Allowed Tools" in the README.
+- `Limits` (exported from `sir`), passed as `SIR(limits=...)` and `run_compiled(..., limits=...)`: timeouts per LLM request and per tool call, a maximum plan size, a maximum number of concurrent tool calls, and per-run budgets of LLM calls, tokens and tool calls. Exceeding a budget raises `BudgetExceededError` and cancels the steps still running. See "Limits and Budgets" in the README.
 
 ### Security
 - Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
@@ -20,6 +21,8 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - `enable_speculation` now means dependency-driven scheduling: each step starts as soon as its own dependencies have finished. With `False`, steps run layer by layer. `StepStatus.SPECULATIVE` and `StepResult.speculative` are no longer produced. `GraphResult.steps` lists steps in plan order.
 - `execute_graph_stream` takes `enable_speculation`, and `arun_stream` passes the instance setting.
 - `hypothesis` added to the `dev` extra, for property-based tests of the scheduler.
+- **Behaviour change:** runs are bounded by default: 300 s per LLM request, 120 s per tool call, 50 steps per plan, 8 concurrent tool calls, 10 LLM calls and 500 tool calls per run. To turn a limit off, set it to `None`, for example `SIR(limits=Limits(tool_timeout=None, max_tool_calls=None))`. Setting every field to `None` restores the unlimited behaviour of earlier versions.
+- Providers now receive `timeout` and `json_mode` besides `max_tokens`. `OllamaProvider` passes `max_tokens` as `num_predict` and sets the request timeout; before, a model stuck in a repetition could generate without end. The OpenAI-compatible providers (OpenAI, Gemini, OpenRouter, Perplexity, Mistral) pass `max_tokens` and `timeout`, and ask for JSON output only for planning and self-healing, no longer for the free-text reasoning pass. `ClaudeProvider` and `BedrockProvider` pass the timeout ([#34](https://github.com/tictacguy/SIRAgent/issues/34)).
 
 ### Fixed
 - Steps could run before the step they depend on, and then run a second time. With speculative execution on (the default), a step whose dependency was only an ordering one (`d` without `$sN.result`) was started while that dependency was still running, even if the dependency then failed. Its result was thrown away and the step ran again. A tool with side effects, such as sending an email, could act twice and in the wrong order. The executor now starts each step only after all its dependencies have finished, and runs it once ([#35](https://github.com/tictacguy/SIRAgent/issues/35)).

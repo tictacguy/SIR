@@ -169,7 +169,13 @@ def graph_tools(graph: ActionGraph) -> set[str]:
 
 # ── Validation (lenient mode: fix what we can, reject only fatal) ───
 
-def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
+def validate_graph(graph: ActionGraph, tool_names: set[str], max_steps: int | None = None) -> None:
+    """Repair what can be repaired in place; raise GraphValidationError otherwise.
+
+    Steps and alternatives that name unknown tools are removed, unknown
+    dependencies dropped, duplicate ids removed, cycles broken. A graph with
+    no valid step, or with more than ``max_steps`` steps, is rejected.
+    """
     ids = {s.id for s in graph.steps}
 
     # Remove steps with unknown tools instead of crashing
@@ -191,6 +197,8 @@ def validate_graph(graph: ActionGraph, tool_names: set[str]) -> None:
 
     if not graph.steps:
         raise GraphValidationError("No valid steps after filtering unknown tools")
+    if max_steps is not None and len(graph.steps) > max_steps:
+        raise GraphValidationError(f"Plan has {len(graph.steps)} steps, max_steps is {max_steps}")
 
     # Remove duplicate step IDs (keep first)
     seen_ids: set[str] = set()

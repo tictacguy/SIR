@@ -35,6 +35,7 @@ SIR is a Python SDK that delegates complex multi-step tasks to an LLM with a **s
 - [Cross-Agent DAG Federation](#cross-agent-dag-federation)
 - [Providers](#providers)
 - [Configuration](#configuration)
+- [Limits and Budgets](#limits-and-budgets)
 - [Errors](#errors)
 - [CLI](#cli)
 - [Web Dashboard](#web-dashboard)
@@ -437,6 +438,8 @@ class MyProvider(LLMProvider):
         return await my_custom_llm(messages)
 ```
 
+SIR calls `generate` with `max_tokens`, `timeout` (seconds, or `None`) and `json_mode` (`True` when the answer must be a JSON graph, `False` for the reasoning pass). Use the ones your backend supports and ignore the rest. SIR also enforces `Limits.llm_timeout` around the call. Call `self._track_tokens(input_tokens, output_tokens)` after each request if you want the token budget to count your provider.
+
 ## Configuration
 
 ```python
@@ -453,8 +456,39 @@ sir = SIR(
     similarity_threshold=0.78,        # semantic memory match threshold
     max_tokens=4096,                  # LLM output limit
     llm_retries=2,                    # retry on LLM/parse failure
+    limits=Limits(),                  # timeouts, plan size, concurrency, budgets
 )
 ```
+
+## Limits and Budgets
+
+Every run is bounded by a `Limits` object. Pass your own to change the defaults; `None` turns a limit off.
+
+```python
+from sir import SIR, Limits
+
+sir = SIR(limits=Limits(
+    llm_timeout=300,      # seconds per LLM request
+    tool_timeout=120,     # seconds per tool call
+    max_steps=50,         # steps in a plan or a repair graph
+    max_concurrency=8,    # tool calls running at the same time
+    max_llm_calls=10,     # LLM calls per run: planning, retries, healing, reasoning
+    max_llm_tokens=None,  # input + output tokens per run, as reported by the provider
+    max_tool_calls=500,   # tool calls per run, every foreach item and retry included
+))
+```
+
+The values above are the defaults. A run usually needs one to five LLM calls, so the defaults only stop runs that have gone wrong, for example a planner that never returns a valid graph or a `foreach` over a very long list returned by a tool.
+
+| Limit | When it is reached |
+|---|---|
+| `llm_timeout` | The request is abandoned. During planning this counts as a failed attempt; after the last retry, `ProviderError` is raised. The reasoning pass and self-healing log a warning and the run continues. |
+| `tool_timeout` | The step fails with a timeout message, and retries apply. A synchronous tool runs in a thread that Python cannot stop, so the thread finishes in the background. |
+| `max_steps` | A longer plan is rejected like an invalid one (`GraphValidationError` after the retries). A longer repair graph is discarded. `run_compiled` raises `CompiledDAGError`. |
+| `max_concurrency` | Further tool calls wait for a free slot. The timeout starts when the call starts. |
+| `max_llm_calls`, `max_llm_tokens`, `max_tool_calls` | `BudgetExceededError` is raised and the run stops. Steps still running are cancelled. The token budget is checked after each call, so the call that crosses it has already happened. |
+
+`run_compiled` takes `limits=` too and applies the tool limits. Federated child agents use their own `limits`; for the parent, each delegation is one tool call subject to `tool_timeout`.
 
 ## Errors
 
@@ -467,6 +501,7 @@ Every exception SIR raises on purpose derives from `SIRError`, and all of them c
 | `GraphValidationError` | After all `llm_retries`, the last model output was not a valid graph: no JSON object, only unknown tools, wrong field types, or a cycle that cannot be repaired. Still importable from `sir.graph`. |
 | `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
 | `ToolArgumentError` | Arguments for a tool do not match its signature. During a run it is recorded on the failed step, not raised. Also a `TypeError`. |
+| `BudgetExceededError` | A run reached `max_llm_calls`, `max_llm_tokens` or `max_tool_calls`. `limit`, `used` and `allowed` tell which and by how much. |
 | `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, its graph calls a tool it does not declare, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
 
 Failing tools do not raise. The step is marked `StepStatus.FAILED` with the error message, self-healing may repair it, and the run returns a `GraphResult`. Failures of the reasoning pass and of self-healing are logged as warnings and the run continues with the tool results.
