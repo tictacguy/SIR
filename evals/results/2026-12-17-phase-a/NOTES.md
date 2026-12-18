@@ -68,3 +68,15 @@ Reading: the shape of the plan explains part of A2's failure, all of it on singl
 - react-par: 49/84 = 58.3% [47.7, 68.3]; without faults (A1) 65/84 = 77.4% [67.4, 85.0].
 - Injected faults per run, mean over the first phrasing: react 1.05, react-par 1.29. Single-tool tasks drop from 12/12 to 8/12 for both ReAct agents (cause not yet analysed).
 - Caveat on the react comparison: the fault-free figures come from A1 (harness at 1b9e6af with local changes), the faulted ones from A2 (179a8fe). The harness differs in the ablation table and in an output cap of 4096 tokens per LLM call added in A2; the ReAct agent code is the same. A2 ran no fault-free ReAct runs. The intervals overlap, so the drop is a direction, not a measured size.
+
+## Phase A2-baseline, fixed before it started (2026-12-18 10:30)
+
+Question: how much do the ReAct agents lose under 20% injected tool faults, measured on one harness commit?
+
+Why: the fault-free ReAct figures come from A1 (harness 1b9e6af with local changes) and the faulted ones from A2 (179a8fe, with an output cap of 4096 tokens per call). Until this run, the A1/A2 difference is reported as indicative only.
+
+Code: branch research/phase-a2-baseline, commit 4123502 = research/phase-a2 179a8fe + the row metadata of 18d558d (`started_at`, `finished_at`, `ollama_loaded`). Agents, prompts, SIR and the output cap are those of A2.
+
+Run: agents `react` and `react-par`, seeds 0-2, all 28 tasks, both phrasings (84 rows per agent), fault rate 0, same command line as A2 (`--provider ollama --model qwen2.5:3b --timeout 900 --require-ac`), output a2-baseline.jsonl. Pause through a2-baseline.jsonl.pause, set by a guard when free disk drops below 5 GB. Nothing else uses Ollama during the run; every row records the models resident in Ollama. Builds of another project may run on the machine at the same time: time figures are indicative only.
+
+Metric: success of each agent without faults (this run) against a2-faults20 (same commit apart from row metadata, same tasks and seeds), with 95% Wilson intervals and the difference per category. Secondary: LLM calls and tokens per run. No threshold set in advance.
