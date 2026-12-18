@@ -27,6 +27,8 @@ def test_hierarchy_and_exports():
     assert issubclass(sir.GraphValidationError, sir.PlanningError)
     assert issubclass(sir.ProviderError, sir.SIRError)
     assert issubclass(sir.CompiledDAGError, sir.SIRError)
+    assert issubclass(sir.ToolArgumentError, sir.SIRError)
+    assert issubclass(sir.ToolArgumentError, TypeError)
     assert issubclass(sir.CompiledDAGError, ValueError)  # unchanged for existing callers
     # Old import path still works and is the same class
     from sir.graph import GraphValidationError

@@ -6,6 +6,7 @@ import asyncio
 import time
 from typing import Any, AsyncIterator, Callable, Awaitable
 
+from sir.errors import ToolArgumentError
 from sir.graph import evaluate_condition, resolve_refs, topological_sort
 from sir.models import ActionGraph, Alternative, GraphResult, Step, StepResult, StepStatus
 from sir.tool import ToolSpec
@@ -371,6 +372,10 @@ async def _run_with_retry(
             if on_step:
                 await on_step(sr)
             return sr
+        except ToolArgumentError as exc:
+            # Same arguments would fail the same way: do not retry
+            last_err = f"[attempt {attempt + 1}] {exc}"
+            break
         except Exception as exc:
             last_err = f"[attempt {attempt + 1}] {exc}"
             if attempt < step.retry:

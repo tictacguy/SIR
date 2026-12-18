@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from typing import Any, Callable, get_type_hints
+from typing import Any, Callable, get_origin, get_type_hints
+
+from sir.errors import ToolArgumentError
 
 _TYPE_MAP: dict[type, str] = {
     str: "string",
@@ -16,8 +18,14 @@ _TYPE_MAP: dict[type, str] = {
 }
 
 
+# Annotations whose values are checked before a call. Anything else (Any,
+# Optional, unions, custom classes, no annotation) is passed through as is.
+_CHECKED_TYPES = (str, int, float, bool, list, dict)
+_VARIADIC = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+
+
 class ToolSpec:
-    __slots__ = ("fn", "name", "description", "schema", "is_async", "required")
+    __slots__ = ("fn", "name", "description", "schema", "is_async", "required", "_params", "_hints", "_open")
 
     def __init__(self, fn: Callable, name: str | None = None, description: str | None = None,
                  required: bool = True):
@@ -27,6 +35,10 @@ class ToolSpec:
         self.is_async = asyncio.iscoroutinefunction(fn)
         self.schema = self._extract_schema(fn)
         self.required = required
+        params = inspect.signature(fn).parameters
+        self._params = {n: p for n, p in params.items() if p.kind not in _VARIADIC and n not in ("self", "cls")}
+        self._hints = get_type_hints(fn)
+        self._open = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
     @staticmethod
     def _extract_schema(fn: Callable) -> dict[str, Any]:
@@ -35,7 +47,7 @@ class ToolSpec:
         props: dict[str, Any] = {}
         required: list[str] = []
         for pname, param in sig.parameters.items():
-            if pname in ("self", "cls"):
+            if pname in ("self", "cls") or param.kind in _VARIADIC:
                 continue
             ptype = hints.get(pname, str)
             origin = getattr(ptype, "__origin__", None)
@@ -45,7 +57,45 @@ class ToolSpec:
                 required.append(pname)
         return {"properties": props, "required": required}
 
+    def validate_args(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Check arguments against the function signature before a call.
+
+        Returns the arguments, with two lossless conversions: an int for a
+        ``float`` parameter becomes a float, and an int or float for a ``str``
+        parameter becomes its string form. Raises ``ToolArgumentError`` for a
+        missing required parameter, an unknown parameter (unless the function
+        takes ``**kwargs``) or a value of the wrong basic type.
+        """
+        problems: list[str] = []
+        missing = [n for n, p in self._params.items() if p.default is inspect.Parameter.empty and n not in args]
+        if missing:
+            problems.append(f"missing required parameter(s): {', '.join(missing)}")
+        if not self._open:
+            unknown = [n for n in args if n not in self._params]
+            if unknown:
+                problems.append(f"unknown parameter(s): {', '.join(unknown)}")
+
+        checked = dict(args)
+        for name, value in args.items():
+            expected = get_origin(self._hints.get(name)) or self._hints.get(name)
+            if name not in self._params or expected not in _CHECKED_TYPES:
+                continue
+            is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if expected is float and is_number:
+                checked[name] = float(value)
+            elif expected is str and is_number:
+                checked[name] = str(value)
+            elif isinstance(value, bool) and expected in (int, float):
+                problems.append(f"'{name}' expects {_TYPE_MAP[expected]}, got boolean")
+            elif not isinstance(value, expected):
+                problems.append(f"'{name}' expects {_TYPE_MAP[expected]}, got {type(value).__name__}")
+
+        if problems:
+            raise ToolArgumentError(f"Invalid arguments for tool '{self.name}': {'; '.join(problems)}")
+        return checked
+
     async def __call__(self, **kwargs: Any) -> Any:
+        kwargs = self.validate_args(kwargs)
         if self.is_async:
             return await self.fn(**kwargs)
         return await asyncio.to_thread(self.fn, **kwargs)

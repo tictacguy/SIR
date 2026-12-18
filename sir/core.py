@@ -11,7 +11,7 @@ from typing import Any, AsyncIterator
 from sir.compiler import CompiledDAG, compile_graph
 from sir.executor import execute_graph, execute_graph_stream
 from sir.errors import CompiledDAGError, GraphValidationError, ProviderError, SIRError
-from sir.graph import parse_graph, validate_graph
+from sir.graph import graph_tools, parse_graph, validate_graph
 from sir.healing import compile_heal_prompt, merge_healed_results, restrict_heal_graph
 from sir.memory.store import Memory
 from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
@@ -400,7 +400,8 @@ class SIR:
         if self.enable_optimizer:
             graph, _ = optimize_graph(graph, tool_names)
 
-        compiled = compile_graph(graph, prompt, sorted(tool_names))
+        # The .sirx file records only the tools this plan uses
+        compiled = compile_graph(graph, prompt, sorted(graph_tools(graph)))
         compiled.save(path)
         logger.info("Compiled DAG saved to %s (%d steps)", path, len(graph.steps))
         return compiled
@@ -414,11 +415,17 @@ class SIR:
     ) -> GraphResult:
         """Execute a pre-compiled .sirx DAG with zero LLM calls."""
         compiled = CompiledDAG.load(path)
-        tool_map = {t.name: t for t in tools}
+        allowed = set(compiled.tool_names)
 
-        missing = set(compiled.tool_names) - set(tool_map.keys())
+        undeclared = graph_tools(compiled.graph) - allowed
+        if undeclared:
+            raise CompiledDAGError(f"Compiled DAG uses tools it does not declare: {sorted(undeclared)}")
+        provided = {t.name: t for t in tools}
+        missing = allowed - provided.keys()
         if missing:
             raise CompiledDAGError(f"Compiled DAG requires tools not provided: {sorted(missing)}")
+        # Only the declared tools are reachable, even if more were passed
+        tool_map = {name: provided[name] for name in allowed}
 
         return await execute_graph(
             compiled.graph, tool_map, compiled.prompt,
