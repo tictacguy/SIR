@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import inspect
 import time
 from dataclasses import dataclass, fields
 from typing import Any
 
-from sir.errors import BudgetExceededError
+from sir.errors import BudgetExceededError, ToolNotApprovedError
+from sir.log import event, failure
 from sir.models import Usage
-from sir.tool import ToolSpec
+from sir.tool import Approver, ToolApprovalRequest, ToolSpec
 from sir.tracing import span
 
 
@@ -51,10 +54,15 @@ class Limits:
 
 
 class RunBudget:
-    """Counters for one run, checked against ``Limits`` and reported as ``Usage``."""
+    """Counters for one run, checked against ``Limits`` and reported as ``Usage``.
 
-    def __init__(self, limits: Limits | None = None):
+    Every tool call of a run goes through ``call_tool``, which also asks
+    ``approve`` before a call of a tool marked ``dangerous``.
+    """
+
+    def __init__(self, limits: Limits | None = None, approve: Approver | None = None):
         self.limits = limits or Limits()
+        self.approve = approve
         self.llm_calls = 0
         self.input_tokens = 0
         self.output_tokens = 0
@@ -91,16 +99,45 @@ class RunBudget:
         if allowed is not None and self.llm_tokens > allowed:
             raise BudgetExceededError("max_llm_tokens", self.llm_tokens, allowed)
 
-    async def call_tool(self, tool_fn: ToolSpec, args: dict[str, Any]) -> Any:
-        """Call a tool within the tool-call budget, concurrency limit and timeout."""
+    async def call_tool(self, tool_fn: ToolSpec, args: dict[str, Any], step_id: str | None = None) -> Any:
+        """Call a tool within the tool-call budget, concurrency limit and timeout.
+
+        A tool marked ``dangerous`` runs only if ``approve`` returns ``True``
+        for this call; otherwise ``ToolNotApprovedError`` is raised and the
+        call does not count against the budget.
+        """
         allowed = self.limits.max_tool_calls
         if allowed is not None and self.tool_calls >= allowed:
             raise BudgetExceededError("max_tool_calls", self.tool_calls + 1, allowed)
+        if tool_fn.dangerous:
+            await self._require_approval(tool_fn, args, step_id)
         self.tool_calls += 1
         if self._slots is None:
             return await self._traced(tool_fn, args)
         async with self._slots:
             return await self._traced(tool_fn, args)
+
+    async def _require_approval(self, tool_fn: ToolSpec, args: dict[str, Any], step_id: str | None) -> None:
+        # Fail closed: only an explicit True from the callback lets the call run
+        if self.approve is None:
+            event("tool.denied", "Tool %s needs approval and no approve callback is set", tool_fn.name,
+                  tool=tool_fn.name, step_id=step_id, reason="no_callback")
+            raise ToolNotApprovedError(f"Tool '{tool_fn.name}' is marked dangerous and no approve callback is set")
+        try:
+            # A copy, so the callback cannot change what runs after approving it
+            request = ToolApprovalRequest(tool=tool_fn.name, args=copy.deepcopy(args), step_id=step_id)
+            answer = self.approve(request)
+            if inspect.isawaitable(answer):
+                answer = await answer
+        except Exception as exc:
+            failure("tool.denied", "Approval callback failed for tool %s", tool_fn.name, error=exc,
+                    tool=tool_fn.name, step_id=step_id, reason="callback_error")
+            raise ToolNotApprovedError(f"Tool '{tool_fn.name}' was not approved: the approve callback failed") from None
+        if answer is not True:
+            event("tool.denied", "Tool %s was not approved", tool_fn.name,
+                  tool=tool_fn.name, step_id=step_id, reason="denied")
+            raise ToolNotApprovedError(f"Tool '{tool_fn.name}' was not approved")
+        event("tool.approved", "Tool %s approved", tool_fn.name, tool=tool_fn.name, step_id=step_id)
 
     async def _traced(self, tool_fn: ToolSpec, args: dict[str, Any]) -> Any:
         with span("sir.tool", **{"sir.tool.name": tool_fn.name}):

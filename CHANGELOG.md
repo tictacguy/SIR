@@ -5,6 +5,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- Approval for dangerous tools. `@tool(dangerous=True)` marks a tool whose calls need approval; `SIR(approve=...)` and `run_compiled(..., approve=...)` take a callback (sync or async) that receives a `ToolApprovalRequest` (exported from `sir`) and must return `True` for the call to run. Without a callback, calls of dangerous tools are denied and the step fails with `ToolNotApprovedError` (exported from `sir`), without retries. Decisions are logged as `tool.approved` and `tool.denied` events. See "Dangerous Tools and Approval" in the README and `examples/approval.py`.
 - Cross-Agent DAG Federation. `Federation` (exported from `sir`) lets a parent SIR instance delegate sub-tasks to child agents. Each child shows up in the parent's plan as a `delegate_<name>` tool, plans and runs its own sub-DAG, and its result flows back through the usual `$sN.result` references. Agents can be added or removed at runtime with `add_agent` and `remove_agent`.
 - `GraphResult.federated`, set to `True` when a result comes from a federated run.
 - Exception hierarchy, exported from `sir`: `SIRError` as the base, `PlanningError`, `GraphValidationError` (now a subclass of `PlanningError`, still importable from `sir.graph`), `ProviderError` and `CompiledDAGError` (also a `ValueError`). See the Errors section of the README.

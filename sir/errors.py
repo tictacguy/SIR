@@ -46,6 +46,16 @@ class ToolArgumentError(SIRError, TypeError):
     """
 
 
+class ToolNotApprovedError(SIRError):
+    """A call of a tool marked ``dangerous`` was not approved.
+
+    Raised before the tool runs, when the ``approve`` callback returned
+    anything other than ``True``, raised an exception, or was not given.
+    During a run it is not propagated: the step is marked as failed with this
+    message, without retries.
+    """
+
+
 class BudgetExceededError(SIRError):
     """A run reached one of its budgets in ``Limits``.
 

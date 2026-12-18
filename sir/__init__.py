@@ -10,15 +10,16 @@ from sir.errors import (
     ProviderError,
     SIRError,
     ToolArgumentError,
+    ToolNotApprovedError,
 )
 from sir.federation import Federation
 from sir.limits import Limits
 from sir.log import JsonFormatter
-from sir.tool import tool
+from sir.tool import ToolApprovalRequest, tool
 from sir.models import StepResult, GraphResult, Usage
 
 __version__ = "0.0.4"
 __all__ = [
-    "SIR", "tool", "Federation", "CompiledDAG", "StepResult", "GraphResult", "Usage", "Limits", "JsonFormatter",
-    "SIRError", "PlanningError", "GraphValidationError", "ProviderError", "ToolArgumentError", "BudgetExceededError", "CompiledDAGError",
+    "SIR", "tool", "ToolApprovalRequest", "Federation", "CompiledDAG", "StepResult", "GraphResult", "Usage", "Limits", "JsonFormatter",
+    "SIRError", "PlanningError", "GraphValidationError", "ProviderError", "ToolArgumentError", "ToolNotApprovedError", "BudgetExceededError", "CompiledDAGError",
 ]

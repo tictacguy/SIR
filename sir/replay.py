@@ -98,6 +98,8 @@ def _recorded_tools(tools: list[ToolSpec], recording: GraphResult) -> list[ToolS
         # Same name, signature and argument validation as the real tool; only the call changes
         clone = copy.copy(spec)
         clone.fn, clone.is_async = answer, True
+        # A recorded answer performs no action, so it needs no approval
+        clone.dangerous = False
         return clone
 
     return [stand_in(t) for t in tools]

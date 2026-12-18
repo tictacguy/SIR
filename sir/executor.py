@@ -7,7 +7,7 @@ import logging
 import time
 from typing import Any, AsyncIterator, Callable, Awaitable
 
-from sir.errors import BudgetExceededError, ToolArgumentError
+from sir.errors import BudgetExceededError, ToolArgumentError, ToolNotApprovedError
 from sir.limits import RunBudget
 from sir.log import event, failure
 from sir.tracing import span
@@ -251,7 +251,7 @@ async def _race_alternatives(
         resolved = resolve_refs(args, results)
         t0 = time.perf_counter()
         try:
-            result = await budget.call_tool(fn, resolved)
+            result = await budget.call_tool(fn, resolved, step.id)
             return StepResult(
                 step_id=step.id, tool=tool_name, args=resolved,
                 status=StepStatus.SUCCESS, result=result,
@@ -402,7 +402,7 @@ async def _run_with_retry(
     for attempt in range(step.retry + 1):
         t0 = time.perf_counter()
         try:
-            result = await budget.call_tool(tool_fn, resolved)
+            result = await budget.call_tool(tool_fn, resolved, step.id)
             sr = StepResult(
                 step_id=step.id, tool=step.tool, args=resolved,
                 status=StepStatus.SUCCESS, result=result,
@@ -413,8 +413,8 @@ async def _run_with_retry(
             return sr
         except BudgetExceededError:
             raise
-        except ToolArgumentError as exc:
-            # Same arguments would fail the same way: do not retry
+        except (ToolArgumentError, ToolNotApprovedError) as exc:
+            # Same arguments would fail the same way, and a denied call is not retried
             last_err = f"[attempt {attempt + 1}] {exc}"
             break
         except Exception as exc:

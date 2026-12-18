@@ -126,7 +126,7 @@ print(result.final_result)
 
 One LLM call. Full DAG. Parallel execution. Result.
 
-The [examples/](https://github.com/tictacguy/SIRAgent/tree/main/examples) folder has small scripts that run offline, with a provider that replays a fixed plan: [basic.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/basic.py) (parallel steps and a join), [memory.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/memory.py) (evolutionary memory), [federation.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/federation.py) (delegating to other agents) and [compiled.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/compiled.py) (compile once, run without LLM calls). Run one with `python examples/basic.py`. CI runs all of them.
+The [examples/](https://github.com/tictacguy/SIRAgent/tree/main/examples) folder has small scripts that run offline, with a provider that replays a fixed plan: [basic.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/basic.py) (parallel steps and a join), [memory.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/memory.py) (evolutionary memory), [federation.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/federation.py) (delegating to other agents), [compiled.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/compiled.py) (compile once, run without LLM calls) and [approval.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/approval.py) (tools that need approval before they run). Run one with `python examples/basic.py`. CI runs all of them.
 
 The [API reference](https://tictacguy.github.io/SIRAgent/reference/sir/) and a [production checklist](https://tictacguy.github.io/SIRAgent/production/) (limits, logging, tool design, secrets, memory) are on the documentation site.
 
@@ -332,6 +332,26 @@ A failed check marks the step as failed with a `ToolArgumentError` message, with
 
 Only the tools passed to `run` can be called, by the plan, by alternatives and by self-healing. A `.sirx` file records the tools its graph uses, and `run_compiled` refuses a file whose graph calls any other tool.
 
+### Dangerous Tools and Approval
+Mark a tool that changes things outside the program, such as deleting files, sending messages or spending money, with `dangerous=True`. Before each call of such a tool, SIR passes a `ToolApprovalRequest` (tool name, arguments, step id) to the `approve` callback, and the call runs only if the callback returns `True`. Any other answer, an exception in the callback, or no callback at all denies the call: the step fails with `ToolNotApprovedError`, without retries.
+
+```python
+from sir import SIR, ToolApprovalRequest, tool
+
+@tool(dangerous=True)
+def delete_file(path: str) -> str:
+    """Delete a file."""
+    ...
+
+def approve(request: ToolApprovalRequest) -> bool:
+    answer = input(f"Run {request.tool} with {request.args}? [y/N] ")
+    return answer.strip().lower() == "y"
+
+sir = SIR(provider=provider, approve=approve)
+```
+
+The callback may be async. It is called once per call: each `foreach` item and each alternative is approved on its own, and parallel steps can ask at the same time, so a callback that prompts a person should take one request at a time. The arguments in the request come from the model and from other tools, so treat them as untrusted input. `run_compiled` takes the same `approve` argument. `sir replay` needs no approval, because it answers from the recording and runs no tool. The CLI commands `sir run` and `sir run-compiled` have no approval prompt yet, so they deny every call of a dangerous tool. Each decision is logged as a `tool.approved` or `tool.denied` event with the tool name and step id, without the arguments. See [examples/approval.py](https://github.com/tictacguy/SIRAgent/blob/main/examples/approval.py).
+
 ## Cross-Agent DAG Federation
 
 Multiple SIR instances collaborate on a single distributed DAG. The parent agent sees child agents as regular `delegate_<name>` tools. During planning, the LLM delegates sub-tasks to specialised agents whose results flow back into the parent graph via normal `$sN.result` references.
@@ -530,6 +550,7 @@ SIR logs to the `sir` logger. Each record carries the run id (`record.sir_run_id
 | `plan.optimized` | INFO | `optimizations` |
 | `plan.ready` | INFO | `steps`, `final_step` |
 | `step.finished` | DEBUG, INFO if failed | `step_id`, `tool`, `status`, `duration_ms` |
+| `tool.approved`, `tool.denied` | INFO, WARNING if the callback failed | `tool`, `step_id`, `reason` (`denied`, `no_callback` or `callback_error`), `error_type` |
 | `heal.start`, `heal.done`, `heal.failed` | INFO, INFO, WARNING | `failed_steps`, `repaired_steps`, `error_type` |
 | `replay.failed` | WARNING | `step_id`, `error_type` |
 | `reasoning.start`, `reasoning.done`, `reasoning.failed` | INFO, INFO, WARNING | `chars`, `error_type` |
@@ -600,6 +621,7 @@ Every exception SIR raises on purpose derives from `SIRError`, and all of them c
 | `GraphValidationError` | After all `llm_retries`, the last model output was not a valid graph: no JSON object, only unknown tools, wrong field types, or a cycle that cannot be repaired. Still importable from `sir.graph`. |
 | `ProviderError` | After all `llm_retries`, the last planning call failed inside the provider (network, timeout, authentication). The original exception is in `__cause__`. |
 | `ToolArgumentError` | Arguments for a tool do not match its signature. During a run it is recorded on the failed step, not raised. Also a `TypeError`. |
+| `ToolNotApprovedError` | A call of a tool marked `dangerous=True` was not approved. During a run it is recorded on the failed step, not raised. |
 | `BudgetExceededError` | A run reached `max_llm_calls`, `max_llm_tokens` or `max_tool_calls`. `limit`, `used` and `allowed` tell which and by how much. |
 | `CompiledDAGError` | A `.sirx` file is invalid or from a newer format, its graph calls a tool it does not declare, or `run_compiled` is missing tools the DAG needs. It is also a `ValueError`. |
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from typing import Any, Callable, get_origin, get_type_hints
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Union, get_origin, get_type_hints
 
 from sir.errors import ToolArgumentError
 
@@ -25,16 +26,18 @@ _VARIADIC = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
 
 
 class ToolSpec:
-    __slots__ = ("fn", "name", "description", "schema", "is_async", "required", "_params", "_hints", "_open")
+    __slots__ = ("fn", "name", "description", "schema", "is_async", "required", "dangerous",
+                 "_params", "_hints", "_open")
 
     def __init__(self, fn: Callable, name: str | None = None, description: str | None = None,
-                 required: bool = True):
+                 required: bool = True, dangerous: bool = False):
         self.fn = fn
         self.name = name or fn.__name__
         self.description = description or (fn.__doc__ or "").strip() or f"Tool: {self.name}"
         self.is_async = asyncio.iscoroutinefunction(fn)
         self.schema = self._extract_schema(fn)
         self.required = required
+        self.dangerous = dangerous
         params = inspect.signature(fn).parameters
         self._params = {n: p for n, p in params.items() if p.kind not in _VARIADIC and n not in ("self", "cls")}
         self._hints = get_type_hints(fn)
@@ -105,16 +108,42 @@ class ToolSpec:
 
 
 def tool(fn: Callable | None = None, *, name: str | None = None, description: str | None = None,
-         required: bool = True):
+         required: bool = True, dangerous: bool = False):
     """Decorator to register a function as a SIR tool.
 
     Args:
         required: If True (default), this tool MUST be used in strict mode.
                   If False, the tool is optional (only used in strict mode).
+        dangerous: Mark a tool whose calls need approval, for example one that
+            deletes files, sends messages or spends money. Every call of a
+            dangerous tool goes to the ``approve`` callback of ``SIR`` (or of
+            ``run_compiled``) first, and runs only if the callback returns
+            ``True``. Without a callback the call is denied.
     """
     def wrap(f: Callable) -> ToolSpec:
-        return ToolSpec(f, name=name, description=description, required=required)
+        return ToolSpec(f, name=name, description=description, required=required, dangerous=dangerous)
 
     if fn is not None:
         return wrap(fn)
     return wrap
+
+
+@dataclass(frozen=True)
+class ToolApprovalRequest:
+    """A call of a dangerous tool waiting for approval.
+
+    Attributes:
+        tool: name of the tool.
+        args: the arguments the tool will receive, after references to other
+            steps were replaced. They come from the model and from other
+            tools: check them as untrusted input.
+        step_id: id of the plan step making the call, if there is one.
+    """
+
+    tool: str
+    args: dict[str, Any]
+    step_id: str | None = None
+
+
+Approver = Callable[[ToolApprovalRequest], Union[bool, Awaitable[bool]]]
+"""Approval callback: returns ``True`` to run the call. It may be async."""

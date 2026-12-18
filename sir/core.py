@@ -21,7 +21,7 @@ from sir.models import ActionGraph, GraphResult, StepResult, StepStatus
 from sir.optimizer import optimize_graph
 from sir.prompt import compile_prompt, fence_tool_data
 from sir.providers.llm import LLMProvider, OllamaProvider
-from sir.tool import ToolSpec
+from sir.tool import Approver, ToolSpec
 
 logger = logging.getLogger("sir")
 
@@ -30,7 +30,14 @@ LLM_RETRIES = 2
 
 
 class SIR:
-    """Single-Input-Reasoning engine."""
+    """Single-Input-Reasoning engine.
+
+    ``approve`` is called before every call of a tool marked
+    ``@tool(dangerous=True)`` with a ``ToolApprovalRequest``, and the call
+    runs only if it returns ``True`` (it may be async). Without it, calls of
+    dangerous tools are denied and their steps fail with
+    ``ToolNotApprovedError``.
+    """
 
     def __init__(
         self,
@@ -51,6 +58,7 @@ class SIR:
         llm_retries: int = LLM_RETRIES,
         limits: Limits | None = None,
         deterministic: bool = False,
+        approve: Approver | None = None,
     ):
         self.provider = provider or OllamaProvider(model=model or "qwen2.5:14b")
         if not isinstance(self.provider, LLMProvider):
@@ -66,6 +74,7 @@ class SIR:
         self.llm_retries = llm_retries
         self.limits = limits or Limits()
         self.deterministic = deterministic
+        self.approve = approve
         self._last_graph: ActionGraph | None = None
         self._last_raw_output: str | None = None
         self._last_reasoning: str | None = None
@@ -87,7 +96,7 @@ class SIR:
     async def arun(self, prompt: str, tools: list[ToolSpec], **kwargs: Any) -> GraphResult:
         """Plan and run a task. Raises ``BudgetExceededError`` if a budget in ``limits`` runs out."""
         with run_context() as run_id, span("sir.run", **{"sir.run_id": run_id}) as run_span:
-            budget = RunBudget(self.limits)
+            budget = RunBudget(self.limits, self.approve)
             try:
                 result = await self._arun(prompt, tools, budget, **kwargs)
             except Exception as exc:
@@ -174,7 +183,7 @@ class SIR:
     ) -> AsyncIterator[StepResult | GraphResult]:
         """Like ``arun``, but yield each step result as it finishes, then the ``GraphResult``."""
         with run_context() as run_id:
-            budget = RunBudget(self.limits)
+            budget = RunBudget(self.limits, self.approve)
             try:
                 async for item in self._arun_stream(prompt, tools, budget, **kwargs):
                     if isinstance(item, GraphResult):
@@ -422,7 +431,7 @@ class SIR:
                         continue
                     resolved = resolve_refs(step.args, succeeded)
                     try:
-                        res = await budget.call_tool(tool_fn, resolved)
+                        res = await budget.call_tool(tool_fn, resolved, sid)
                         new_sr = StepResult(
                             step_id=sid, tool=step.tool, args=resolved,
                             status=StepStatus.SUCCESS, result=res, healed=True,
@@ -476,17 +485,19 @@ class SIR:
         enable_speculation: bool = True,
         limits: Limits | None = None,
         deterministic: bool = False,
+        approve: Approver | None = None,
     ) -> GraphResult:
         """Execute a pre-compiled .sirx DAG with zero LLM calls.
 
         ``limits`` applies the tool limits (timeouts, concurrency, tool-call
         budget, ``max_steps``); the defaults of ``Limits`` apply if omitted.
         ``deterministic`` runs one tool call at a time in a fixed order, as in
-        ``execute_graph``.
+        ``execute_graph``. ``approve`` decides on calls of dangerous tools, as
+        in ``SIR``; without it they are denied.
         """
         compiled = CompiledDAG.load(path)
         allowed = set(compiled.tool_names)
-        budget = RunBudget(limits)
+        budget = RunBudget(limits, approve)
         max_steps = budget.limits.max_steps
         if max_steps is not None and len(compiled.graph.steps) > max_steps:
             raise CompiledDAGError(f"Compiled DAG has {len(compiled.graph.steps)} steps, max_steps is {max_steps}")
