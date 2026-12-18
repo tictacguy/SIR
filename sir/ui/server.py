@@ -1,23 +1,116 @@
-"""SIR UI: FastAPI backend with WebSocket for real-time DAG execution."""
+"""SIR UI: FastAPI backend with WebSocket for real-time DAG execution.
+
+The dashboard is meant for the person who started it, on the same machine.
+Because a browser lets any web page open connections to ``localhost``, the
+server does not trust a request just because it arrives on the loopback
+interface:
+
+* the tools module is chosen once, on the command line, never by the client;
+* every API call and WebSocket session must present a random token that is
+  generated at start-up and shown only in the URL printed to the terminal;
+* WebSocket connections from other web origins are refused, and requests whose
+  ``Host`` header is not the dashboard's own are rejected (DNS rebinding);
+* static files are served from one fixed directory, never outside it;
+* nothing is read from ``.env`` files on behalf of a client.
+"""
 
 from __future__ import annotations
 
 import asyncio
-import json
-import os
+import ipaddress
+import secrets
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from sir.memory.store import Memory
-from sir.models import GraphResult, StepResult, StepStatus
+from sir.models import GraphResult, StepResult
+from sir.tool import ToolSpec
 
 app = FastAPI(title="SIR UI")
 
-_memory_path = "dags.bin"
+# Static assets (logo, icons). Requests can never leave this directory.
+STATIC_DIR = (Path(__file__).resolve().parent.parent.parent / "docs" / "static").resolve()
+TOKEN_HEADER = "x-sir-token"
+WS_POLICY_VIOLATION = 1008
+
+
+@dataclass
+class _Settings:
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    memory_path: str = "dags.bin"
+    tools: list[ToolSpec] = field(default_factory=list)
+    tools_source: str | None = None
+    allowed_hosts: set[str] = field(default_factory=set)
+    allowed_origins: set[str] = field(default_factory=set)
+
+
+_settings = _Settings()
+
+
+def load_tools(path: str | Path) -> list[ToolSpec]:
+    """Import a Python file chosen by the operator and return its @tool functions."""
+    import importlib.util
+
+    resolved = Path(path).expanduser().resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"Tools file not found: {path}")
+    spec = importlib.util.spec_from_file_location("_sir_ui_tools", resolved)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot import tools from {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tools = [v for v in vars(mod).values() if isinstance(v, ToolSpec)]
+    if not tools:
+        raise ValueError(f"No @tool functions found in {path}")
+    return tools
+
+
+def configure(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 7437,
+    memory: str = "dags.bin",
+    tools: list[ToolSpec] | None = None,
+    tools_source: str | None = None,
+    token: str | None = None,
+) -> str:
+    """Set up the dashboard for one server process and return its access token."""
+    global _settings
+    names = {"127.0.0.1", "localhost", "[::1]", host}
+    _settings = _Settings(
+        memory_path=memory,
+        tools=list(tools or []),
+        tools_source=tools_source,
+        allowed_hosts={f"{n}:{port}" for n in names} | (names if port == 80 else set()),
+        allowed_origins={f"http://{n}:{port}" for n in names} | ({f"http://{n}" for n in names} if port == 80 else set()),
+    )
+    if token:
+        _settings.token = token
+    return _settings.token
+
+
+def _host_allowed(host_header: str | None) -> bool:
+    return bool(host_header) and host_header.lower() in _settings.allowed_hosts
+
+
+def _token_ok(candidate: str | None) -> bool:
+    return bool(candidate) and secrets.compare_digest(candidate, _settings.token)
+
+
+@app.middleware("http")
+async def _check_host(request: Request, call_next):
+    if not _host_allowed(request.headers.get("host")):
+        return JSONResponse({"error": "invalid host"}, status_code=400)
+    return await call_next(request)
+
+
+def _require_token(request: Request) -> None:
+    if not _token_ok(request.headers.get(TOKEN_HEADER)):
+        raise HTTPException(status_code=401, detail="missing or invalid token")
 
 
 def _get_frontend() -> str:
@@ -27,18 +120,11 @@ def _get_frontend() -> str:
 
 @app.get("/static/{filepath:path}")
 async def serve_static(filepath: str):
-    """Serve static files (logo, icons) from docs/static."""
-    # Try multiple locations
-    candidates = [
-        Path.cwd() / "docs" / "static" / filepath,
-        Path.cwd() / "static" / filepath,
-        Path(__file__).parent.parent.parent / "docs" / "static" / filepath,
-        Path(__file__).parent.parent.parent / "static" / filepath,
-    ]
-    for p in candidates:
-        if p.exists():
-            return FileResponse(p)
-    return HTMLResponse(status_code=404, content="Not found")
+    """Serve static files (logo, icons) from STATIC_DIR only."""
+    target = (STATIC_DIR / filepath).resolve()
+    if not target.is_relative_to(STATIC_DIR) or not target.is_file():
+        return HTMLResponse(status_code=404, content="Not found")
+    return FileResponse(target)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -46,9 +132,19 @@ async def index():
     return _get_frontend()
 
 
+@app.get("/api/tools")
+async def get_tools(request: Request):
+    _require_token(request)
+    return {
+        "source": _settings.tools_source,
+        "tools": [{"name": t.name, "description": t.description} for t in _settings.tools],
+    }
+
+
 @app.get("/api/memory")
-async def get_memory():
-    mem = Memory(path=_memory_path)
+async def get_memory(request: Request):
+    _require_token(request)
+    mem = Memory(path=_settings.memory_path)
     records = []
     for rec in mem.records:
         steps = []
@@ -76,8 +172,9 @@ async def get_memory():
 
 
 @app.get("/api/memory/{logic_id}")
-async def get_memory_detail(logic_id: str):
-    mem = Memory(path=_memory_path)
+async def get_memory_detail(logic_id: str, request: Request):
+    _require_token(request)
+    mem = Memory(path=_settings.memory_path)
     rec = next((r for r in mem.records if r.logic_id == logic_id), None)
     if not rec:
         return {"error": "not found"}
@@ -107,9 +204,10 @@ async def get_memory_detail(logic_id: str):
 
 
 @app.get("/api/memory/timeline/{logic_id}")
-async def get_memory_timeline(logic_id: str):
+async def get_memory_timeline(logic_id: str, request: Request):
     """Return score evolution data for a logic record."""
-    mem = Memory(path=_memory_path)
+    _require_token(request)
+    mem = Memory(path=_settings.memory_path)
     rec = next((r for r in mem.records if r.logic_id == logic_id), None)
     if not rec:
         return {"error": "not found"}
@@ -136,14 +234,24 @@ async def get_memory_timeline(logic_id: str):
 async def ws_run(ws: WebSocket):
     """WebSocket endpoint for real-time DAG execution.
 
-    Client sends: {"prompt": "...", "tools_module": "path/to/tools.py", "model": "...", "provider": "ollama"}
+    Client sends: {"token": "...", "prompt": "...", "model": "...", "provider": "ollama"}
     Server streams: {"type": "planning"}, {"type": "step", ...}, {"type": "result", ...}, {"type": "error", ...}
+
+    The tools come from the module given on the command line. A ``tools_module``
+    field sent by the client is ignored.
     """
+    origin = ws.headers.get("origin")
+    if not _host_allowed(ws.headers.get("host")) or (origin is not None and origin not in _settings.allowed_origins):
+        await ws.close(code=WS_POLICY_VIOLATION)
+        return
     await ws.accept()
     try:
         data = await ws.receive_json()
+        if not isinstance(data, dict) or not _token_ok(data.get("token")):
+            await ws.send_json({"type": "error", "message": "missing or invalid token"})
+            await ws.close(code=WS_POLICY_VIOLATION)
+            return
         prompt = data.get("prompt", "")
-        tools_module = data.get("tools_module", "")
         model = data.get("model", "qwen2.5:14b")
         provider_name = data.get("provider", "ollama")
         api_key = data.get("api_key", "") or None
@@ -153,39 +261,13 @@ async def ws_run(ws: WebSocket):
         embed_host = data.get("embed_host", "") or None
         host = data.get("host", "") or None
 
-        if not prompt or not tools_module:
-            await ws.send_json({"type": "error", "message": "prompt and tools_module required"})
+        if not prompt:
+            await ws.send_json({"type": "error", "message": "prompt required"})
             return
-
-        # Load .env from working directory
-        env_path = Path.cwd() / ".env"
-        if env_path.exists():
-            for line in env_path.read_text().splitlines():
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                if "=" in line:
-                    k, v = line.split("=", 1)
-                    os.environ.setdefault(k.strip(), v.strip())
-                elif ":" in line:
-                    k, v = line.split(":", 1)
-                    os.environ.setdefault(k.strip(), v.strip())
-
-        # Load tools
-        import importlib.util
-        path = Path(tools_module).resolve()
-        if not path.exists():
-            await ws.send_json({"type": "error", "message": f"File not found: {tools_module}"})
-            return
-
-        from sir.tool import ToolSpec
-        spec = importlib.util.spec_from_file_location("_tools", path)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        tool_list = [v for v in vars(mod).values() if isinstance(v, ToolSpec)]
-
+        tool_list = _settings.tools
         if not tool_list:
-            await ws.send_json({"type": "error", "message": "No @tool functions found"})
+            await ws.send_json({"type": "error",
+                                "message": "No tools loaded. Restart the dashboard with: sir ui --tools path/to/tools.py"})
             return
 
         # Send tool info
@@ -207,7 +289,7 @@ async def ws_run(ws: WebSocket):
 
         from sir.core import SIR
         sir = SIR(provider=provider, embed_provider=embed_prov,
-                  memory_path=_memory_path, enable_memory=True)
+                  memory_path=_settings.memory_path, enable_memory=True)
 
         import logging
         logger = logging.getLogger("sir")
@@ -351,8 +433,24 @@ def _make_embed_provider(name: str, embed_model: str | None,
     return None
 
 
-def start(host: str = "127.0.0.1", port: int = 7437, memory: str = "dags.bin"):
-    global _memory_path
-    _memory_path = memory
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def start(host: str = "127.0.0.1", port: int = 7437, memory: str = "dags.bin",
+          tools: str | None = None) -> None:
+    """Run the dashboard. ``tools`` is the path of the Python file with the @tool functions."""
     import uvicorn
+
+    tool_list = load_tools(tools) if tools else []
+    token = configure(host=host, port=port, memory=memory, tools=tool_list, tools_source=tools)
+    if not _is_loopback(host):
+        print(f"Warning: the dashboard is listening on {host}, not only on this machine. "
+              "Anyone who can reach it and knows the token can run your tools.", flush=True)
+    print(f"Open http://{host}:{port}/#token={token}", flush=True)
     uvicorn.run(app, host=host, port=port, log_level="warning")
