@@ -191,6 +191,12 @@ After the LLM generates the DAG, SIR runs three compiler passes before execution
 
 Each step starts as soon as all the steps it depends on (`d`) have finished, without waiting for unrelated steps that are still running. A step never starts before its dependencies, and it runs once (retries aside). The `enable_speculation` setting (default `True`) controls this; the name is kept for compatibility. With `enable_speculation=False`, steps run in layers, and a layer starts only when the whole previous layer has finished.
 
+### Deterministic Runs
+
+`SIR(deterministic=True)`, `run_compiled(..., deterministic=True)` and `execute_graph(..., deterministic=True)` run one tool call at a time, in a fixed order: the first step in plan order whose dependencies have finished, then `foreach` items in list order, then the primary tool of a step before its alternatives. With `select="fastest"` the first alternative that succeeds wins, instead of the first to finish. If your tools return the same output for the same input, a plan gives the same tool calls, results and callbacks, in the same order, on every run. This is meant for tests and debugging; runs take longer because nothing runs in parallel.
+
+The mode covers execution only. The plan itself comes from the model: for repeatable plans in tests, use a scripted provider or run a compiled `.sirx` file.
+
 ### Reasoning Pass
 
 When a task requires understanding, analysis, or synthesis of tool results, SIR automatically activates a reasoning pass. After all tools execute, their results are injected back into the same conversation and the LLM produces a final reasoned answer. The LLM decides during planning whether reasoning is needed (via the `nr` flag in the DAG). For pure data pipelines (fetch, transform, translate), no reasoning pass is triggered and SIR stays at 1 LLM call.
@@ -458,6 +464,7 @@ sir = SIR(
     max_tokens=4096,                  # LLM output limit
     llm_retries=2,                    # retry on LLM/parse failure
     limits=Limits(),                  # timeouts, plan size, concurrency, budgets
+    deterministic=False,              # one tool call at a time, in a fixed order
 )
 ```
 

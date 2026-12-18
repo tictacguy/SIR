@@ -49,6 +49,7 @@ class SIR:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         llm_retries: int = LLM_RETRIES,
         limits: Limits | None = None,
+        deterministic: bool = False,
     ):
         self.provider = provider or OllamaProvider(model=model or "qwen2.5:14b")
         if not isinstance(self.provider, LLMProvider):
@@ -63,6 +64,7 @@ class SIR:
         self.max_tokens = max_tokens
         self.llm_retries = llm_retries
         self.limits = limits or Limits()
+        self.deterministic = deterministic
         self._last_graph: ActionGraph | None = None
         self._last_raw_output: str | None = None
         self._last_reasoning: str | None = None
@@ -128,6 +130,7 @@ class SIR:
             graph, tool_map, prompt,
             enable_speculation=self.enable_speculation,
             budget=budget,
+            deterministic=self.deterministic,
         )
         result.from_memory = prior is not None
         result.optimizations_applied = optimizations
@@ -197,6 +200,7 @@ class SIR:
 
         async for step_result in execute_graph_stream(
             graph, tool_map, prompt, enable_speculation=self.enable_speculation, budget=budget,
+            deterministic=self.deterministic,
         ):
             all_steps.append(step_result)
             yield step_result
@@ -362,6 +366,7 @@ class SIR:
                 heal_graph, tool_map, result.prompt,
                 enable_speculation=False,
                 budget=budget,
+                deterministic=self.deterministic,
             )
 
             healed_ok = [sr for sr in heal_result.steps if sr.status == StepStatus.SUCCESS]
@@ -464,11 +469,14 @@ class SIR:
         *,
         enable_speculation: bool = True,
         limits: Limits | None = None,
+        deterministic: bool = False,
     ) -> GraphResult:
         """Execute a pre-compiled .sirx DAG with zero LLM calls.
 
         ``limits`` applies the tool limits (timeouts, concurrency, tool-call
         budget, ``max_steps``); the defaults of ``Limits`` apply if omitted.
+        ``deterministic`` runs one tool call at a time in a fixed order, as in
+        ``execute_graph``.
         """
         compiled = CompiledDAG.load(path)
         allowed = set(compiled.tool_names)
@@ -493,6 +501,7 @@ class SIR:
                     compiled.graph, tool_map, compiled.prompt,
                     enable_speculation=enable_speculation,
                     budget=budget,
+                    deterministic=deterministic,
                 )
             except Exception as exc:
                 _log_run_failed(exc, budget)
