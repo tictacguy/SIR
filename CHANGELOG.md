@@ -1,8 +1,8 @@
 # Changelog
 
-Notable changes to `sir-agent`. Versions follow the releases published on [PyPI](https://pypi.org/project/sir-agent/).
+Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/) as described in [API stability](docs/api-stability.md), and releases are published on [PyPI](https://pypi.org/project/sir-agent/).
 
-## 0.0.4 (unreleased)
+## [Unreleased]
 
 ### Added
 - Cross-Agent DAG Federation. `Federation` (exported from `sir`) lets a parent SIR instance delegate sub-tasks to child agents. Each child shows up in the parent's plan as a `delegate_<name>` tool, plans and runs its own sub-DAG, and its result flows back through the usual `$sN.result` references. Agents can be added or removed at runtime with `add_agent` and `remove_agent`.
@@ -17,6 +17,9 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 - A self-healing repair graph can no longer replace steps that did not fail. Before, a repair could reuse the id of a step that had succeeded and overwrite its result with a new call. Steps that try this are now dropped.
 - Failure notes stored in the evolutionary memory are cut to 100 characters on every path.
 - `SECURITY.md` with the private reporting process, and a [threat model](docs/security/threat-model.md).
+
+### Fixed
+- The planner output parser no longer picks a JSON fragment from the model's reasoning. With reasoning models (for example qwen3 through Ollama), the text before the graph can quote pieces of the plan; SIR used to take the first JSON object it found, often a single step's arguments, and the run failed. Text up to `</think>` is now dropped, braces inside JSON strings are handled, and the last object that looks like a graph is used.
 
 ### Changed
 - Planning failures are typed. When all retries fail, `run`, `arun`, `arun_stream` and `compile` raise `ProviderError` if the last attempt failed in the provider, and `GraphValidationError` if the model output was not a valid graph. Before, they re-raised whatever the last attempt raised, for example a `ConnectionError` from the HTTP client or a pydantic `ValidationError`. Code that caught those specific types should catch `ProviderError` or `GraphValidationError`, or `SIRError` for both.
@@ -36,7 +39,10 @@ Notable changes to `sir-agent`. Versions follow the releases published on [PyPI]
 ### Fixed
 - A plan with an inline `foreach` list crashed with `AttributeError` when the optimizer merged duplicate steps. Found by the new type check.
 - Steps could run before the step they depend on, and then run a second time. With speculative execution on (the default), a step whose dependency was only an ordering one (`d` without `$sN.result`) was started while that dependency was still running, even if the dependency then failed. Its result was thrown away and the step ran again. A tool with side effects, such as sending an email, could act twice and in the wrong order. The executor now starts each step only after all its dependencies have finished, and runs it once ([#35](https://github.com/tictacguy/SIRAgent/issues/35)).
+- The planner's request for a reasoning pass (`nr: true`) was ignored whenever the graph optimizer was on, which is the default. The optimizer rebuilt the graph without that flag, so tasks that needed a comparison or a summary returned the raw output of the last tool instead, unless the keyword heuristic happened to match the prompt. The optimizer now keeps every field of the graph.
 
 ## 0.0.3 and earlier
 
 See the [commit history](https://github.com/tictacguy/SIRAgent/commits/main).
+
+[Unreleased]: https://github.com/tictacguy/SIRAgent/commits/main
