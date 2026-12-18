@@ -349,16 +349,8 @@ footer{border-top:1px solid var(--border);padding:40px 0}
   </div>
   <div class="hero-stats">
     <div>
-      <div class="hero-stat-num">&lt;1s</div>
-      <div class="hero-stat-label">simple tasks</div>
-    </div>
-    <div>
-      <div class="hero-stat-num">100%</div>
-      <div class="hero-stat-label">tool efficiency</div>
-    </div>
-    <div>
-      <div class="hero-stat-num">0</div>
-      <div class="hero-stat-label">wasted steps</div>
+      <div class="hero-stat-num">1</div>
+      <div class="hero-stat-label">LLM call to plan a task</div>
     </div>
     <div>
       <div class="hero-stat-num">8+</div>
@@ -562,35 +554,12 @@ footer{border-top:1px solid var(--border);padding:40px 0}
   <div class="c">
     <div class="sec-header">
       <div class="sec-label">Performance</div>
-      <h2 class="sec-title"><em>Measurably</em> faster</h2>
-      <p class="sec-sub">Measured across 5 complexity levels using the same underlying model.</p>
+      <h2 class="sec-title"><em>Early</em> measurements</h2>
+      <p class="sec-sub">A small pilot: each approach ran once on 5 tasks, with simulated tools and the same model. The numbers below are cost and latency only. Task accuracy was not measured, so they do not show which approach gets more answers right. A larger evaluation that checks answers is in progress.</p>
     </div>
-    <div class="bench-row">
+    <div class="bench-row" style="grid-template-columns:1fr">
       <div class="bench-card">
-        <div class="bench-label">SIR vs Chain-of-Tools</div>
-        <div class="bench-metric">
-          <span class="bench-metric-name">Tool efficiency</span>
-          <div class="bench-bar-wrap"><div class="bench-bar-fill sir" style="width:0%" data-w="100%"></div></div>
-          <span class="bench-val good">100%</span>
-        </div>
-        <div class="bench-metric">
-          <span class="bench-metric-name">CoT efficiency</span>
-          <div class="bench-bar-wrap"><div class="bench-bar-fill chain" style="width:0%" data-w="71%"></div></div>
-          <span class="bench-val">71%</span>
-        </div>
-        <div class="bench-metric" style="margin-top:20px">
-          <span class="bench-metric-name">Step efficiency</span>
-          <div class="bench-bar-wrap"><div class="bench-bar-fill sir" style="width:0%" data-w="94%"></div></div>
-          <span class="bench-val good">94%</span>
-        </div>
-        <div class="bench-metric">
-          <span class="bench-metric-name">CoT step eff.</span>
-          <div class="bench-bar-wrap"><div class="bench-bar-fill chain" style="width:0%" data-w="64%"></div></div>
-          <span class="bench-val">64%</span>
-        </div>
-      </div>
-      <div class="bench-card">
-        <div class="bench-label">Absolute metrics</div>
+        <div class="bench-label">SIR vs Chain-of-Tools, totals over 5 tasks, one run each</div>
         <div class="bench-summary">
           <div class="bench-sum-item">
             <div class="bench-sum-num">17s</div>
@@ -601,8 +570,8 @@ footer{border-top:1px solid var(--border);padding:40px 0}
             <div class="bench-sum-desc">CoT wall time</div>
           </div>
           <div class="bench-sum-item">
-            <div class="bench-sum-num">−39%</div>
-            <div class="bench-sum-desc">time saved</div>
+            <div class="bench-sum-num">39%</div>
+            <div class="bench-sum-desc">less wall time</div>
           </div>
           <div class="bench-sum-item">
             <div class="bench-sum-num">5,693</div>
@@ -611,10 +580,6 @@ footer{border-top:1px solid var(--border);padding:40px 0}
           <div class="bench-sum-item">
             <div class="bench-sum-num">6,769</div>
             <div class="bench-sum-desc">CoT tokens</div>
-          </div>
-          <div class="bench-sum-item">
-            <div class="bench-sum-num">0</div>
-            <div class="bench-sum-desc">wasted steps</div>
           </div>
         </div>
       </div>
@@ -625,9 +590,9 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <div class="bench-chart-block">
         <img src="static/plots/benchmark_overview.png" alt="Benchmark Overview" class="bench-chart-img">
         <div class="bench-chart-text">
-          <h4>Overview: SIR vs ReAct vs Plan&Execute</h4>
+          <h4>Overview: SIR vs ReAct vs Plan&Execute (LLM calls, tokens, time)</h4>
           <p>
-            Tested across <strong>5 complexity levels</strong> (L1: 2 tools through L5: 11 parallel steps) using the <strong>same LLM</strong>.<br><br>
+            One run per approach on <strong>5 tasks</strong> (L1: 2 tools through L5: 11 parallel steps), with simulated tools and the <strong>same LLM</strong>.<br><br>
             <strong>ReAct</strong> issues one LLM call per step in a loop.<br>
             <strong>Plan&Execute</strong> generates a plan first, then calls the LLM again after each tool execution to summarize.<br>
             <strong>SIR</strong> produces the full DAG in a single call and executes it locally with parallelism.
@@ -641,13 +606,13 @@ footer{border-top:1px solid var(--border);padding:40px 0}
       <div class="bench-chart-block">
         <img src="static/plots/sir_vs_chain.png" alt="SIR vs Chain-of-Tools" class="bench-chart-img">
         <div class="bench-chart-text">
-          <h4>Effectiveness: SIR vs Chain-of-Tools</h4>
+          <h4>SIR vs Chain-of-Tools</h4>
           <p>
-            This benchmark isolates <strong>tool selection quality</strong>.<br><br>
+            One run per approach on the same 5 tasks.<br><br>
             Both approaches receive the <strong>same tools</strong> and the <strong>same task</strong>.<br>
             <strong>Chain-of-Tools</strong> uses a hardcoded pipeline where the LLM is told which tools to chain, often including unnecessary steps.<br>
-            <strong>SIR</strong> adaptively selects only the tools needed.<br><br>
-            Metrics: <strong>tool efficiency</strong>, <strong>step efficiency</strong>, wasted tools/steps, total tokens, and wall time.
+            <strong>SIR</strong> plans the graph itself and can leave out tools the task does not need.<br><br>
+            The chart also shows tool and step counts compared with a hand-picked minimal set for each task. Like the rest of this pilot, it does not measure whether the final answers were correct.
           </p>
           <button class="bench-expand" onclick="openLightbox('static/plots/sir_vs_chain.png')">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
