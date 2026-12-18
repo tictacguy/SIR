@@ -12,6 +12,7 @@ Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://ke
 - Deterministic mode: `SIR(deterministic=True)`, and the `deterministic` argument of `run_compiled`, `execute_graph` and `execute_graph_stream`, run one tool call at a time in a fixed order, so the same plan and tools give the same calls and results on every run. See "Deterministic Runs" in the README.
 - Property-based tests (hypothesis) for graph handling: validation of random plans, topological order, reference resolution, and deterministic runs under random timings and hash seeds.
 - Runnable examples in `examples/` (basic run, memory, federation, compiled graphs) that work offline with a scripted provider. CI runs them.
+- An API reference generated from the docstrings, and a production checklist, published on the website next to the existing landing page. The `docs` extra installs what is needed to build them (`mkdocs build --strict`).
 
 ### Security
 - Tool outputs and tool error messages are treated as untrusted data when they go back into a prompt. In the reasoning pass, the self-healing call and the memory notes of the planning prompt they are wrapped in a block with a random tag, and the model is told not to follow instructions found inside it. In the self-healing call they moved from the system prompt to the user message.
