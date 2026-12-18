@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from sir.graph import parse_graph, validate_graph
+from sir.prompt import fence_tool_data
 from sir.models import ActionGraph, GraphResult, Step, StepResult, StepStatus
 from sir.tool import ToolSpec
 
@@ -23,24 +24,23 @@ Generate a MINIMAL micro-DAG that replaces ONLY the failed steps to produce thei
 
 Available tools: {tools_json}
 
-Already succeeded (use these results via $sN.result):
-{succeeded}
-
 Failed steps to repair:
 {failed}
 
 Downstream steps that need the repaired outputs:
 {downstream}
 
-Output ONLY valid compact JSON — same format as SIR:
+Output ONLY valid compact JSON, same format as SIR:
 {{"s":[{{"id":"<same id as failed step>","t":"<tool>","a":{{}}}}],"fs":"<final>"}}
 
 Rules:
 - Reuse the SAME step IDs as the failed steps so downstream refs still work.
 - You may add NEW intermediate steps (use ids like "h1","h2",...).
+- Do not reuse the id of any other step: such steps are discarded.
 - Use $sN.result to reference already-succeeded steps.
 - Minimise steps. Do NOT re-plan the entire graph.
-- Output MUST be compact JSON, no markdown, no explanation.\
+- Output MUST be compact JSON, no markdown, no explanation.
+- {data_note}\
 """
 
 
@@ -75,30 +75,59 @@ def compile_heal_prompt(
         separators=(",", ":"),
     )
 
-    succeeded_text = "\n".join(
-        f"  {sid}: {str(val)[:300]}" for sid, val in succeeded.items()
-    ) or "  (none)"
-
-    failed_text = "\n".join(
-        f"  {sr.step_id} (tool={sr.tool}, args={json.dumps(sr.args, separators=(',',':'))}): {sr.error}"
-        for sr in failed
-    )
+    # Plan-derived fields (ids, tool names) are trusted. Results, resolved args
+    # and error messages come from tools, so they go in a fenced data block.
+    failed_text = "\n".join(f"  {sr.step_id} (tool={sr.tool})" for sr in failed)
 
     downstream_text = "\n".join(
         f"  {s.id} (tool={s.tool}, depends_on={s.depends_on})"
         for s in downstream
     ) or "  (none)"
 
+    entries = [(f"{sid} result", str(val)[:300]) for sid, val in succeeded.items()]
+    for sr in failed:
+        entries.append((f"{sr.step_id} args", json.dumps(sr.args, separators=(",", ":"), default=str)))
+        entries.append((f"{sr.step_id} error", str(sr.error)))
+    data_block, data_note = fence_tool_data(entries)
+
     system = _HEAL_SYSTEM.format(
         tools_json=tools_compact,
-        succeeded=succeeded_text,
         failed=failed_text,
         downstream=downstream_text,
+        data_note=data_note,
     )
     return [
         {"role": "system", "content": system},
-        {"role": "user", "content": "Repair the failed steps."},
+        {
+            "role": "user",
+            "content": (
+                "Repair the failed steps. Results of the steps that succeeded, "
+                f"and the args and errors of the failed ones:\n{data_block}"
+            ),
+        },
     ]
+
+
+def restrict_heal_graph(
+    heal_graph: ActionGraph,
+    graph: ActionGraph,
+    failed_ids: set[str],
+) -> None:
+    """Drop repair steps that would replace anything other than a failed step.
+
+    The heal prompt contains tool output, so its answer is not trusted to
+    rewrite the plan: a step may only reuse the id of a failed step or use an
+    id that the original plan does not have. Tool names are checked separately
+    by ``validate_graph`` against the tools passed to the run.
+    """
+    planned = {s.id for s in graph.steps}
+    kept = []
+    for step in heal_graph.steps:
+        if step.id in planned and step.id not in failed_ids:
+            logger.warning("Heal graph tried to replace step %s, which did not fail; dropped", step.id)
+            continue
+        kept.append(step)
+    heal_graph.steps = kept
 
 
 def merge_healed_results(
