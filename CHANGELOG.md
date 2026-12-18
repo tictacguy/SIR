@@ -1,19 +1,29 @@
 # Changelog
 
-Notable changes to `sir-agent`. Versions follow the releases published on [PyPI](https://pypi.org/project/sir-agent/).
+Notable changes to `sir-agent`. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/) as described in [API stability](docs/api-stability.md), and releases are published on [PyPI](https://pypi.org/project/sir-agent/).
 
-## 0.0.4 (unreleased)
+## [Unreleased]
 
 ### Added
 - Cross-Agent DAG Federation. `Federation` (exported from `sir`) lets a parent SIR instance delegate sub-tasks to child agents. Each child shows up in the parent's plan as a `delegate_<name>` tool, plans and runs its own sub-DAG, and its result flows back through the usual `$sN.result` references. Agents can be added or removed at runtime with `add_agent` and `remove_agent`.
 - `GraphResult.federated`, set to `True` when a result comes from a federated run.
+- Exception hierarchy, exported from `sir`: `SIRError` as the base, `PlanningError`, `GraphValidationError` (now a subclass of `PlanningError`, still importable from `sir.graph`), `ProviderError` and `CompiledDAGError` (also a `ValueError`). See the Errors section of the README.
 - An offline test suite in `tests/` that uses a scripted fake provider, so it needs no network access or API keys. Run it with `pip install -e '.[dev]'` and `pytest`.
 
+### Fixed
+- The planner output parser no longer picks a JSON fragment from the model's reasoning. With reasoning models (for example qwen3 through Ollama), the text before the graph can quote pieces of the plan; SIR used to take the first JSON object it found, often a single step's arguments, and the run failed. Text up to `</think>` is now dropped, braces inside JSON strings are handled, and the last object that looks like a graph is used.
+
 ### Changed
+- Planning failures are typed. When all retries fail, `run`, `arun`, `arun_stream` and `compile` raise `ProviderError` if the last attempt failed in the provider, and `GraphValidationError` if the model output was not a valid graph. Before, they re-raised whatever the last attempt raised, for example a `ConnectionError` from the HTTP client or a pydantic `ValidationError`. Code that caught those specific types should catch `ProviderError` or `GraphValidationError`, or `SIRError` for both.
 - The repository moved to [tictacguy/SIRAgent](https://github.com/tictacguy/SIRAgent) and the website to [tictacguy.github.io/SIRAgent](https://tictacguy.github.io/SIRAgent/). The package metadata now points to the new URLs. The old addresses redirect.
 - README: documentation for federation, website badge, quoted install commands for shells like zsh, instructions for installing from the repository, and an explicit license section.
 - Small wording fixes in docstrings, CLI help, the web dashboard and the website. Failed-step notes in the evolutionary memory now read `auto: failed: <error>`.
 
+### Fixed
+- The planner's request for a reasoning pass (`nr: true`) was ignored whenever the graph optimizer was on, which is the default. The optimizer rebuilt the graph without that flag, so tasks that needed a comparison or a summary returned the raw output of the last tool instead, unless the keyword heuristic happened to match the prompt. The optimizer now keeps every field of the graph.
+
 ## 0.0.3 and earlier
 
 See the [commit history](https://github.com/tictacguy/SIRAgent/commits/main).
+
+[Unreleased]: https://github.com/tictacguy/SIRAgent/commits/main
